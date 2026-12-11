@@ -69,7 +69,7 @@ export function SiteLayout({ children }: { children: React.ReactNode }) {
             target="_blank"
             rel="noopener noreferrer"
             download="PrintPix.apk"
-            className="inline-flex items-center gap-1 bg-white text-indigo-950 font-extrabold text-xs sm:text-sm px-3 py-1 rounded-full shadow-md hover:bg-slate-100 transition-all duration-200 hover:scale-105 active:scale-95 shrink-0"
+            className="inline-flex items-center gap-1 bg-white text-indigo-950 font-extrabold text-[11px] sm:text-sm px-2.5 sm:px-3 py-1 rounded-full shadow-md hover:bg-slate-100 transition-all duration-200 hover:scale-105 active:scale-95 shrink-0 whitespace-nowrap"
           >
             <span>Download</span>
             <span>⬇️</span>
@@ -82,9 +82,9 @@ export function SiteLayout({ children }: { children: React.ReactNode }) {
         transition={{ duration: 0.3, ease: "easeInOut" }}
         className="fixed left-0 right-0 z-[100] border-b border-zinc-200/90 dark:border-white/5 bg-white/85 dark:bg-zinc-950/85 backdrop-blur-xl"
       >
-        <div className="container mx-auto px-4 md:px-6 h-16 flex items-center justify-between gap-4">
+        <div className="container mx-auto px-3 sm:px-4 md:px-6 h-16 flex items-center justify-between gap-2 lg:gap-4">
           {/* LOGO */}
-          <Link href="/" className="flex items-center gap-2 shrink-0 z-50">
+          <Link href="/" className="flex items-center gap-2 shrink-0 z-50 min-w-0">
             <Logo />
           </Link>
 
@@ -92,12 +92,12 @@ export function SiteLayout({ children }: { children: React.ReactNode }) {
           <DesktopNav />
 
           {/* DESKTOP ACTIONS: THEME TOGGLE & USER PROFILE / CTA */}
-          <div className="hidden md:flex items-center gap-3">
+          <div className="hidden lg:flex items-center gap-2 xl:gap-3 shrink-0">
             <ThemeToggle />
             <UserNav user={user} />
           </div>
 
-          {/* MOBILE NAVIGATION */}
+          {/* MOBILE & TABLET NAVIGATION */}
           <MobileNav user={user} />
         </div>
       </motion.header>

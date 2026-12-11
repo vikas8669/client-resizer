@@ -33,15 +33,15 @@ export function UserNav({ user }: UserNavProps) {
 
   if (!user) {
     return (
-      <div className="hidden md:flex items-center gap-3">
+      <div className="hidden lg:flex items-center gap-2 xl:gap-3 shrink-0">
         <Link
           href="/login"
-          className="text-sm font-semibold text-zinc-600 hover:text-black dark:text-zinc-300 dark:hover:text-white transition-colors px-3 py-2 rounded-lg hover:bg-zinc-100 dark:hover:bg-white/10"
+          className="text-[13px] xl:text-sm font-semibold text-zinc-600 hover:text-black dark:text-zinc-300 dark:hover:text-white transition-colors px-2.5 xl:px-3 py-2 rounded-lg hover:bg-zinc-100 dark:hover:bg-white/10 whitespace-nowrap"
         >
           Log in
         </Link>
-        <Link href="/product">
-          <Button className="rounded-full px-5 py-5 text-sm font-semibold shadow-lg hover:shadow-indigo-500/20 transition-all">
+        <Link href="/product" className="shrink-0">
+          <Button className="rounded-full px-4 xl:px-5 py-5 text-[13px] xl:text-sm font-semibold shadow-lg hover:shadow-indigo-500/20 transition-all whitespace-nowrap">
             Get Started
           </Button>
         </Link>
@@ -52,7 +52,7 @@ export function UserNav({ user }: UserNavProps) {
   const isAdmin = user.role === "admin";
 
   return (
-    <div className="hidden md:flex items-center gap-3">
+    <div className="hidden lg:flex items-center gap-2 xl:gap-3 shrink-0">
       <DropdownMenu>
         <DropdownMenuTrigger
           openOnHover
@@ -151,8 +151,8 @@ export function UserNav({ user }: UserNavProps) {
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <Link href="/product">
-        <Button className="rounded-full px-5 py-5 text-sm font-semibold shadow-lg hover:shadow-indigo-500/20 transition-all">
+      <Link href="/product" className="shrink-0">
+        <Button className="rounded-full px-4 xl:px-5 py-5 text-[13px] xl:text-sm font-semibold shadow-lg hover:shadow-indigo-500/20 transition-all whitespace-nowrap">
           Get Started
         </Button>
       </Link>

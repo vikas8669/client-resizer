@@ -24,6 +24,8 @@ import { ENDPOINTS } from "@/api/endpoints";
 import { useResumePayment } from "@/features/resume/hooks/useResumePayment";
 import { ResumePaymentModal } from "@/features/resume/components/ResumePaymentModal";
 import { ResumeAuthModal } from "@/features/resume/components/ResumeAuthModal";
+import { getStoredUser } from "@/lib/auth";
+import { RESUME_TEMPLATES, getTemplateMeta } from "@/features/resume/templates";
 
 import {
   Download,
@@ -43,6 +45,10 @@ import {
   EyeOff,
   ArrowUp,
   ArrowDown,
+  Loader2,
+  CloudOff,
+  Palette,
+  X,
 } from "lucide-react";
 
 export default function ResumeBuilderPage() {
@@ -53,6 +59,16 @@ export default function ResumeBuilderPage() {
   const [isDownloading, setIsDownloading] = useState(false);
   const [isTemplateMenuOpen, setIsTemplateMenuOpen] = useState(false);
   const [isSectionsMenuOpen, setIsSectionsMenuOpen] = useState(false);
+  const [isGalleryOpen, setIsGalleryOpen] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error" | "conflict">("saved");
+  const [mobileView, setMobileView] = useState<"edit" | "preview">("edit");
+  const [paperHeight, setPaperHeight] = useState<number>(1123);
+
+  const lastSavedDataRef = useRef<string>("");
+  const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const userZoomedRef = useRef<boolean>(false);
+  const previewViewportRef = useRef<HTMLDivElement>(null);
+  const paperMeasureRef = useRef<HTMLDivElement>(null);
 
   const {
     credits,
@@ -71,28 +87,221 @@ export default function ResumeBuilderPage() {
 
   const previewContainerRef = useRef<HTMLDivElement>(null);
 
-  // Load draft from localStorage
+  // Auto-fit preview zoom to available viewport width unless user manually zoomed
   useEffect(() => {
-    try {
-      const savedDraft = localStorage.getItem("printpix_resume_draft");
-      if (savedDraft) {
-        const parsed = JSON.parse(savedDraft);
-        if (parsed && typeof parsed === "object" && parsed.personalInfo) {
-          setResumeData(parsed);
-        }
+    const viewport = previewViewportRef.current;
+    if (!viewport) return;
+
+    const updateFitZoom = () => {
+      if (userZoomedRef.current) return;
+      const width = viewport.clientWidth;
+      if (!width) return;
+      const padding = width < 640 ? 24 : 64;
+      const available = Math.max(width - padding, 260);
+      const fit = Math.min(86, Math.max(35, Math.floor((available / 794) * 100)));
+      setZoomLevel(fit);
+    };
+
+    updateFitZoom();
+    const observer = new ResizeObserver(updateFitZoom);
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, [mobileView, previewFormat]);
+
+  // Track rendered paper height so scaled container has exact layout bounds
+  useEffect(() => {
+    const el = paperMeasureRef.current;
+    if (!el) return;
+
+    const updateHeight = () => {
+      if (el.offsetHeight) {
+        setPaperHeight(el.offsetHeight);
       }
-    } catch (e) {
-      console.error("Failed to restore resume draft", e);
+    };
+
+    updateHeight();
+    const observer = new ResizeObserver(updateHeight);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [resumeData, previewFormat, mobileView]);
+
+  // Restore draft: check URL params for ID, then backend for user's draft, then localStorage
+  useEffect(() => {
+    let isMounted = true;
+    async function loadResume() {
+      try {
+        const searchParams = new URLSearchParams(window.location.search);
+        const resumeIdParam = searchParams.get("id");
+
+        if (resumeIdParam) {
+          try {
+            const res = await apiClient.get(`${ENDPOINTS.RESUMES}/${resumeIdParam}`);
+            if (res.data?.data && isMounted) {
+              setResumeData(res.data.data);
+              lastSavedDataRef.current = JSON.stringify(res.data.data);
+              setSaveStatus("saved");
+              return;
+            }
+          } catch (e) {
+            console.warn("Could not load resume by ID from backend", e);
+          }
+        }
+
+        // Check if logged-in user has saved resumes on backend
+        const user = getStoredUser();
+        if (user) {
+          try {
+            const listRes = await apiClient.get(ENDPOINTS.RESUMES);
+            if (listRes.data?.data && listRes.data.data.length > 0 && isMounted) {
+              const latest = listRes.data.data[0];
+              setResumeData(latest);
+              lastSavedDataRef.current = JSON.stringify(latest);
+              setSaveStatus("saved");
+              return;
+            }
+          } catch (listErr) {
+            // fallback to local draft
+          }
+        }
+
+        // Fallback to local draft
+        const savedDraft = localStorage.getItem("printpix_resume_draft");
+        if (savedDraft && isMounted) {
+          const parsed = JSON.parse(savedDraft);
+          if (parsed && typeof parsed === "object" && parsed.personalInfo) {
+            setResumeData(parsed);
+            lastSavedDataRef.current = JSON.stringify(parsed);
+            setSaveStatus("saved");
+          }
+        }
+      } catch (e) {
+        console.error("Failed to restore resume draft", e);
+      }
     }
+
+    loadResume();
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
-  // Auto-save draft on changes
+  // Debounced backend autosave with optimistic concurrency check
   useEffect(() => {
+    const currentStr = JSON.stringify(resumeData);
+
+    // Save to local storage immediately as offline buffer
     try {
-      localStorage.setItem("printpix_resume_draft", JSON.stringify(resumeData));
+      localStorage.setItem("printpix_resume_draft", currentStr);
     } catch (e) {
-      // ignore quota errors
+      // ignore
     }
+
+    if (!lastSavedDataRef.current) {
+      lastSavedDataRef.current = currentStr;
+      return;
+    }
+
+    if (currentStr === lastSavedDataRef.current) {
+      return;
+    }
+
+    if (saveTimeoutRef.current) {
+      clearTimeout(saveTimeoutRef.current);
+    }
+
+    setSaveStatus("saving");
+
+    saveTimeoutRef.current = setTimeout(async () => {
+      const user = getStoredUser();
+      if (!user) {
+        setSaveStatus("saved");
+        return;
+      }
+
+      try {
+        const isNew = !resumeData._id || resumeData._id.startsWith("draft_");
+        if (isNew) {
+          const res = await apiClient.post(ENDPOINTS.RESUMES, {
+            title: resumeData.title || `${resumeData.personalInfo.name || "My"}'s Resume`,
+            headerTitle: resumeData.headerTitle,
+            jobTitle: resumeData.jobTitle,
+            templateId: resumeData.templateId,
+            templateVersion: resumeData.templateVersion || "1.0.0",
+            personalInfo: resumeData.personalInfo,
+            visibility: resumeData.visibility,
+            sectionOrder: resumeData.sectionOrder,
+            objective: resumeData.objective,
+            skills: resumeData.skills,
+            skillGroups: resumeData.skillGroups,
+            experience: resumeData.experience,
+            projects: resumeData.projects,
+            education: resumeData.education,
+            certifications: resumeData.certifications,
+            achievements: resumeData.achievements,
+            volunteer: resumeData.volunteer,
+            customSections: resumeData.customSections,
+          });
+
+          if (res.data?.data?._id) {
+            setResumeData((prev) => ({
+              ...prev,
+              _id: res.data.data._id,
+              revision: res.data.data.revision || 1,
+            }));
+            lastSavedDataRef.current = JSON.stringify({
+              ...resumeData,
+              _id: res.data.data._id,
+              revision: res.data.data.revision || 1,
+            });
+          }
+        } else {
+          const res = await apiClient.put(`${ENDPOINTS.RESUMES}/${resumeData._id}`, {
+            title: resumeData.title,
+            headerTitle: resumeData.headerTitle,
+            jobTitle: resumeData.jobTitle,
+            templateId: resumeData.templateId,
+            templateVersion: resumeData.templateVersion || "1.0.0",
+            personalInfo: resumeData.personalInfo,
+            visibility: resumeData.visibility,
+            sectionOrder: resumeData.sectionOrder,
+            objective: resumeData.objective,
+            skills: resumeData.skills,
+            skillGroups: resumeData.skillGroups,
+            experience: resumeData.experience,
+            projects: resumeData.projects,
+            education: resumeData.education,
+            certifications: resumeData.certifications,
+            achievements: resumeData.achievements,
+            volunteer: resumeData.volunteer,
+            customSections: resumeData.customSections,
+            clientRevision: resumeData.revision,
+          });
+
+          if (res.data?.data?.revision) {
+            setResumeData((prev) => ({
+              ...prev,
+              revision: res.data.data.revision,
+            }));
+            lastSavedDataRef.current = JSON.stringify({
+              ...resumeData,
+              revision: res.data.data.revision,
+            });
+          }
+        }
+        setSaveStatus("saved");
+      } catch (err: any) {
+        if (err?.response?.status === 409) {
+          setSaveStatus("conflict");
+          toast.warning("Newer revision exists on server. Refresh or continue editing to sync.");
+        } else {
+          setSaveStatus("error");
+        }
+      }
+    }, 1500);
+
+    return () => {
+      if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
+    };
   }, [resumeData]);
 
   // Reset to default sample data
@@ -393,6 +602,7 @@ export default function ResumeBuilderPage() {
 
   const TEMPLATES: { id: ResumeTemplateId; name: string; tag: string }[] = [
     { id: "classic_ats", name: "Classic ATS (LaTeX)", tag: "Recommended · Screenshot Match" },
+    { id: "latex_developer", name: "LaTeX Developer (Exact)", tag: "Jake's Style · FontAwesome & Underlined" },
     { id: "traditional", name: "Traditional Standard", tag: "Academic & Formal" },
     { id: "executive", name: "Executive Corporate", tag: "Senior & Management" },
     { id: "minimal", name: "Minimalist Clean", tag: "Modern Swiss Design" },
@@ -400,23 +610,50 @@ export default function ResumeBuilderPage() {
   ];
 
   return (
-    <div className="flex flex-col h-screen w-screen overflow-hidden bg-zinc-100 dark:bg-zinc-950">
+    <div className="flex flex-col h-[100dvh] w-full overflow-hidden bg-zinc-100 dark:bg-zinc-950">
       {/* ── TOP HEADER (MATCHING THE USER'S PURPLE/INDIGO SCREENSHOT) ── */}
-      <header className="h-16 bg-[#5046e5] text-white px-3 sm:px-6 flex items-center justify-between shadow-md shrink-0 z-30 select-none">
+      <header className="h-14 sm:h-16 bg-[#5046e5] text-white px-3 sm:px-6 flex items-center justify-between gap-2 shadow-md shrink-0 z-30 select-none">
         {/* Left Branding */}
-        <div className="flex items-center gap-2 sm:gap-4">
-          <div>
-            <div className="flex items-center gap-1.5 font-extrabold text-base sm:text-lg tracking-tight">
-              <Sparkles className="w-4 h-4 text-amber-300" />
-              <span>King Resume Builder</span>
+        <div className="flex items-center gap-2 sm:gap-4 min-w-0">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 font-extrabold text-sm sm:text-lg tracking-tight truncate">
+              <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
+              <span className="truncate">King Resume Builder</span>
             </div>
-            <div className="text-[10px] text-indigo-200 tracking-wider">
+            <div className="hidden sm:block text-[10px] text-indigo-200 tracking-wider">
               Edit · Preview · Export
             </div>
           </div>
 
+          {/* Autosave Status Pill */}
+          <div className="hidden sm:flex items-center shrink-0">
+            {saveStatus === "saving" && (
+              <span className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-white/15 text-indigo-100 flex items-center gap-1.5 animate-pulse">
+                <Loader2 className="w-3 h-3 animate-spin text-amber-300" />
+                <span>Saving draft...</span>
+              </span>
+            )}
+            {saveStatus === "saved" && (
+              <span className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-emerald-500/20 text-emerald-200 flex items-center gap-1.5 border border-emerald-400/30">
+                <Check className="w-3 h-3 text-emerald-300" />
+                <span>All changes saved</span>
+              </span>
+            )}
+            {saveStatus === "error" && (
+              <span className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-amber-500/20 text-amber-200 flex items-center gap-1.5 border border-amber-400/30" title="Offline buffer active - changes preserved locally">
+                <CloudOff className="w-3 h-3 text-amber-300" />
+                <span>Offline · Local buffer</span>
+              </span>
+            )}
+            {saveStatus === "conflict" && (
+              <span className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-rose-500/20 text-rose-200 flex items-center gap-1.5 border border-rose-400/30">
+                <span>Conflict detected</span>
+              </span>
+            )}
+          </div>
+
           {/* Action Pills: Sections, Format Toggles, Download */}
-          <div className="hidden lg:flex items-center gap-1.5 ml-3">
+          <div className="hidden xl:flex items-center gap-1.5 ml-3">
             {/* Sections Dropdown Button */}
             <div className="relative">
               <button
@@ -575,9 +812,31 @@ export default function ResumeBuilderPage() {
                       <span className="text-[10px] text-zinc-400 mt-0.5">{tpl.tag}</span>
                     </button>
                   ))}
+                  <div className="p-1 border-t border-zinc-100 dark:border-zinc-800 mt-1">
+                    <button
+                      onClick={() => {
+                        setIsTemplateMenuOpen(false);
+                        setIsGalleryOpen(true);
+                      }}
+                      className="w-full text-center py-1.5 rounded-md text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Palette className="w-3.5 h-3.5" />
+                      <span>Browse Full Gallery</span>
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
+
+            {/* Gallery Quick Button */}
+            <button
+              onClick={() => setIsGalleryOpen(true)}
+              className="h-9 px-2.5 rounded-lg bg-indigo-700/80 hover:bg-indigo-700 text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+              title="Open Template Gallery"
+            >
+              <Palette className="w-3.5 h-3.5 text-amber-300" />
+              <span>Gallery</span>
+            </button>
 
             {/* View format pills */}
             <div className="flex items-center bg-indigo-800/60 p-0.5 rounded-lg text-xs font-semibold">
@@ -653,13 +912,13 @@ export default function ResumeBuilderPage() {
         </div>
 
         {/* Right Actions: Template Switcher on Mobile, Reset Button */}
-        <div className="flex items-center gap-2">
-          {/* Mobile Download Credits Pill */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {/* Mobile/Tablet Download Credits Pill */}
           {isLoggedIn ? (
             isAdmin ? (
               <Link
                 href="/admin?tab=pricing"
-                className="lg:hidden h-8 px-2 rounded-lg bg-amber-500/20 text-amber-300 text-xs font-bold flex items-center gap-1 border border-amber-400/40"
+                className="xl:hidden h-8 px-2 rounded-lg bg-amber-500/20 text-amber-300 text-xs font-bold flex items-center gap-1 border border-amber-400/40"
                 title="Admin Free Downloads"
               >
                 <Sparkles className="w-3 h-3 text-amber-400 fill-amber-400" />
@@ -668,7 +927,7 @@ export default function ResumeBuilderPage() {
             ) : (
               <button
                 onClick={() => setIsPaymentModalOpen(true)}
-                className="lg:hidden h-8 px-2.5 rounded-lg bg-indigo-800/80 text-white text-xs font-semibold flex items-center gap-1 border border-indigo-400/25"
+                className="xl:hidden h-8 px-2.5 rounded-lg bg-indigo-800/80 text-white text-xs font-semibold flex items-center gap-1 border border-indigo-400/25"
                 title="View download credits or buy more"
               >
                 <Zap className="w-3 h-3 text-amber-300 fill-amber-300" />
@@ -677,20 +936,20 @@ export default function ResumeBuilderPage() {
             )
           ) : null}
 
-          {/* Mobile Download PDF button */}
+          {/* Mobile/Tablet Download PDF button */}
           <button
             onClick={handleDownloadClick}
             disabled={isDownloading}
-            className="lg:hidden h-8 px-3 rounded-lg bg-white text-indigo-600 text-xs font-bold flex items-center gap-1"
+            className="xl:hidden h-8 px-2.5 sm:px-3 rounded-lg bg-white text-indigo-600 text-xs font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>PDF</span>
+            <span>{isDownloading ? "..." : "PDF"}</span>
           </button>
 
           {/* Reset button (matching screenshot) */}
           <button
             onClick={handleReset}
-            className="h-9 px-3 rounded-lg border border-white/20 hover:bg-white/10 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="h-8 sm:h-9 px-2.5 sm:px-3 rounded-lg border border-white/20 hover:bg-white/10 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
             title="Reset to default sample data"
           >
             <RotateCcw className="w-3.5 h-3.5" />
@@ -699,10 +958,290 @@ export default function ResumeBuilderPage() {
         </div>
       </header>
 
+      {/* ── MOBILE / TABLET SECONDARY TOOLBAR (< xl) ── */}
+      <div className="xl:hidden bg-[#4338ca] text-white px-3 py-1.5 flex items-center justify-between gap-2 border-t border-white/10 shrink-0 z-20 select-none flex-wrap">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {/* Mobile Sections Dropdown */}
+          <div className="relative">
+            <button
+              onClick={() => {
+                setIsSectionsMenuOpen(!isSectionsMenuOpen);
+                setIsTemplateMenuOpen(false);
+              }}
+              className="h-8 px-2.5 rounded-lg bg-indigo-700/80 hover:bg-indigo-700 text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+            >
+              <span>☰ Sections</span>
+              <ChevronDown className="w-3 h-3 opacity-70" />
+            </button>
+
+            {isSectionsMenuOpen && (
+              <div className="fixed left-3 right-3 top-24 sm:absolute sm:left-0 sm:right-auto sm:top-10 sm:w-64 rounded-2xl bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 shadow-2xl border border-zinc-200 dark:border-zinc-800 p-2 z-50 text-xs max-h-[70vh] overflow-y-auto">
+                <div className="px-2 py-1 mb-1 font-bold text-[10px] uppercase tracking-wider text-zinc-400 flex justify-between items-center border-b border-zinc-100 dark:border-zinc-800 pb-1.5">
+                  <span>Reorder & Visibility</span>
+                  <button
+                    type="button"
+                    onClick={() => setIsSectionsMenuOpen(false)}
+                    className="sm:hidden p-0.5 text-zinc-400 hover:text-zinc-600"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <button
+                  onClick={() => {
+                    setActiveTab("header");
+                    setMobileView("edit");
+                    setIsSectionsMenuOpen(false);
+                  }}
+                  className={`w-full text-left px-2.5 py-1.5 rounded-lg mb-1 flex items-center justify-between cursor-pointer ${
+                    activeTab === "header"
+                      ? "bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 font-semibold"
+                      : "hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                  }`}
+                >
+                  <span>Contact Header (Fixed)</span>
+                  {activeTab === "header" && <Check className="w-3.5 h-3.5 text-indigo-600" />}
+                </button>
+
+                {(resumeData.sectionOrder && resumeData.sectionOrder.length > 0
+                  ? resumeData.sectionOrder
+                  : DEFAULT_SECTION_ORDER
+                ).map((secKey, idx, arr) => {
+                  const meta = SECTION_METADATA[secKey];
+                  const isVisible = resumeData.visibility[meta.visibilityKey] !== false;
+                  return (
+                    <div
+                      key={secKey}
+                      className={`flex items-center justify-between px-2 py-1.5 rounded-xl mb-0.5 ${
+                        activeTab === secKey
+                          ? "bg-indigo-50/80 dark:bg-indigo-950/40 font-semibold text-indigo-700 dark:text-indigo-300"
+                          : "hover:bg-zinc-100 dark:hover:bg-zinc-800/80"
+                      }`}
+                    >
+                      <button
+                        onClick={() => {
+                          setActiveTab(secKey as ResumeSectionTab);
+                          setMobileView("edit");
+                          setIsSectionsMenuOpen(false);
+                        }}
+                        className="flex items-center gap-2 flex-1 text-left cursor-pointer truncate"
+                      >
+                        <span className="w-4 text-[10px] text-zinc-400 font-mono">#{idx + 1}</span>
+                        <span className="truncate">{meta.label}</span>
+                      </button>
+
+                      <div className="flex items-center gap-0.5">
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleMoveSection(secKey, "up");
+                          }}
+                          className={`p-1 rounded cursor-pointer ${
+                            idx === 0
+                              ? "text-zinc-300 dark:text-zinc-700 cursor-not-allowed"
+                              : "text-zinc-500 hover:bg-zinc-200 dark:hover:bg-zinc-700"
+                          }`}
+                        >
+                          <ArrowUp className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === arr.length - 1}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleMoveSection(secKey, "down");
+                          }}
+                          className={`p-1 rounded cursor-pointer ${
+                            idx === arr.length - 1
+                              ? "text-zinc-300 dark:text-zinc-700 cursor-not-allowed"
+                              : "text-zinc-500 hover:bg-zinc-200 dark:hover:bg-zinc-700"
+                          }`}
+                        >
+                          <ArrowDown className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleToggleVisibility(secKey);
+                          }}
+                          className={`p-1 rounded cursor-pointer ${
+                            isVisible
+                              ? "text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                              : "text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700"
+                          }`}
+                        >
+                          {isVisible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Mobile Template Selector */}
+          <div className="relative">
+            <button
+              onClick={() => {
+                setIsTemplateMenuOpen(!isTemplateMenuOpen);
+                setIsSectionsMenuOpen(false);
+              }}
+              className="h-8 px-2.5 rounded-lg bg-indigo-700/80 hover:bg-indigo-700 text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span className="capitalize">
+                {TEMPLATES.find((t) => t.id === resumeData.templateId)?.name.split(" ")[0] || "Template"}
+              </span>
+              <ChevronDown className="w-3 h-3 opacity-70" />
+            </button>
+
+            {isTemplateMenuOpen && (
+              <div className="fixed left-3 right-3 top-24 sm:absolute sm:left-0 sm:right-auto sm:top-10 sm:w-64 rounded-xl bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 shadow-xl border border-zinc-200 dark:border-zinc-800 p-1.5 z-50">
+                <div className="px-3 py-1.5 text-[10px] font-bold text-zinc-400 uppercase tracking-wider flex items-center justify-between">
+                  <span>Select Template</span>
+                  <button
+                    type="button"
+                    onClick={() => setIsTemplateMenuOpen(false)}
+                    className="sm:hidden p-0.5 text-zinc-400 hover:text-zinc-600"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                {TEMPLATES.map((tpl) => (
+                  <button
+                    key={tpl.id}
+                    onClick={() => handleTemplateSelect(tpl.id)}
+                    className={`w-full text-left px-3 py-2 rounded-lg text-xs font-medium transition-colors flex flex-col cursor-pointer ${
+                      resumeData.templateId === tpl.id
+                        ? "bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 font-bold"
+                        : "hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span>{tpl.name}</span>
+                      {resumeData.templateId === tpl.id && (
+                        <Check className="w-3.5 h-3.5 text-indigo-600" />
+                      )}
+                    </div>
+                    <span className="text-[10px] text-zinc-400 mt-0.5">{tpl.tag}</span>
+                  </button>
+                ))}
+                <div className="p-1 border-t border-zinc-100 dark:border-zinc-800 mt-1">
+                  <button
+                    onClick={() => {
+                      setIsTemplateMenuOpen(false);
+                      setIsGalleryOpen(true);
+                    }}
+                    className="w-full text-center py-1.5 rounded-md text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Palette className="w-3.5 h-3.5" />
+                    <span>Browse Full Gallery</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Mobile Gallery Button */}
+          <button
+            onClick={() => setIsGalleryOpen(true)}
+            className="h-8 px-2.5 rounded-lg bg-indigo-700/80 hover:bg-indigo-700 text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+          >
+            <Palette className="w-3.5 h-3.5 text-amber-300" />
+            <span className="hidden xs:inline sm:inline">Gallery</span>
+          </button>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          {/* Format Toggle */}
+          <div className="flex items-center bg-indigo-900/60 p-0.5 rounded-lg text-[11px] font-semibold">
+            <button
+              onClick={() => {
+                setPreviewFormat("html");
+                setMobileView("preview");
+              }}
+              className={`px-2 py-1 rounded-md transition-colors cursor-pointer ${
+                previewFormat === "html" ? "bg-white text-indigo-700 shadow-xs" : "text-white/80 hover:text-white"
+              }`}
+            >
+              HTML
+            </button>
+            <button
+              onClick={() => {
+                setPreviewFormat("pdf");
+                setMobileView("preview");
+              }}
+              className={`px-2 py-1 rounded-md transition-colors cursor-pointer ${
+                previewFormat === "pdf" ? "bg-white text-indigo-700 shadow-xs" : "text-white/80 hover:text-white"
+              }`}
+            >
+              PDF
+            </button>
+            <button
+              onClick={() => {
+                setPreviewFormat("tex");
+                setMobileView("preview");
+              }}
+              className={`px-2 py-1 rounded-md transition-colors cursor-pointer ${
+                previewFormat === "tex" ? "bg-white text-indigo-700 shadow-xs" : "text-white/80 hover:text-white"
+              }`}
+            >
+              .tex
+            </button>
+          </div>
+
+          {/* Download .tex */}
+          <button
+            onClick={handleDownloadTex}
+            className="h-8 px-2.5 rounded-lg bg-indigo-700/80 hover:bg-indigo-700 text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+            title="Download LaTeX source file"
+          >
+            <FileCode className="w-3.5 h-3.5 text-amber-300" />
+            <span>.tex</span>
+          </button>
+        </div>
+      </div>
+
+      {/* ── MOBILE VIEW SWITCHER (Edit vs Live Preview) ── */}
+      <div className="md:hidden grid grid-cols-2 bg-white dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 shrink-0 z-10">
+        <button
+          type="button"
+          onClick={() => setMobileView("edit")}
+          className={`py-2.5 text-xs font-bold flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
+            mobileView === "edit"
+              ? "border-indigo-600 text-indigo-600 dark:text-indigo-400 bg-indigo-50/50 dark:bg-indigo-950/20"
+              : "border-transparent text-zinc-500 dark:text-zinc-400"
+          }`}
+        >
+          <FileText className="w-3.5 h-3.5" />
+          <span>Edit Resume</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobileView("preview")}
+          className={`py-2.5 text-xs font-bold flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
+            mobileView === "preview"
+              ? "border-indigo-600 text-indigo-600 dark:text-indigo-400 bg-indigo-50/50 dark:bg-indigo-950/20"
+              : "border-transparent text-zinc-500 dark:text-zinc-400"
+          }`}
+        >
+          <Eye className="w-3.5 h-3.5" />
+          <span>Live Preview</span>
+        </button>
+      </div>
+
       {/* ── MAIN WORKSPACE (SPLIT 2-COLUMN LAYOUT) ── */}
       <div className="flex-1 flex flex-col md:flex-row overflow-hidden min-h-0">
         {/* ── LEFT PANEL: FORM EDITOR ── */}
-        <div className="w-full md:w-1/2 lg:w-[48%] h-full flex flex-col border-r border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-hidden">
+        <div
+          className={`${
+            mobileView === "edit" ? "flex" : "hidden"
+          } md:flex w-full md:w-1/2 lg:w-[48%] h-full flex-col md:border-r border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-hidden min-w-0`}
+        >
           <ResumeForm
             data={resumeData}
             onChange={setResumeData}
@@ -714,24 +1253,29 @@ export default function ResumeBuilderPage() {
         {/* ── RIGHT PANEL: LIVE PDF PREVIEW (SCREENSHOT MATCH!) ── */}
         <div
           ref={previewContainerRef}
-          className="w-full md:w-1/2 lg:w-[52%] h-full flex flex-col bg-zinc-800 text-white overflow-hidden"
+          className={`${
+            mobileView === "preview" ? "flex" : "hidden"
+          } md:flex w-full md:w-1/2 lg:w-[52%] h-full flex-col bg-zinc-800 text-white overflow-hidden min-w-0`}
         >
           {/* Preview Toolbar (Matching Screenshot Header) */}
-          <div className="h-10 bg-zinc-900 border-b border-zinc-700/80 px-4 flex items-center justify-between text-xs text-zinc-300 shrink-0 select-none">
-            <div className="flex items-center gap-3">
-              <span className="font-bold tracking-wider text-[11px] text-zinc-400 uppercase">
+          <div className="h-10 bg-zinc-900 border-b border-zinc-700/80 px-2.5 sm:px-4 flex items-center justify-between gap-2 text-xs text-zinc-300 shrink-0 select-none">
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+              <span className="hidden sm:inline font-bold tracking-wider text-[11px] text-zinc-400 uppercase shrink-0">
                 PDF Preview
               </span>
-              <span className="text-zinc-600">|</span>
-              <span className="text-[11px] text-zinc-400 capitalize">
+              <span className="hidden sm:inline text-zinc-600">|</span>
+              <span className="text-[11px] text-zinc-400 capitalize truncate">
                 {TEMPLATES.find((t) => t.id === resumeData.templateId)?.name}
               </span>
             </div>
 
             {/* Center: Zoom Controls */}
-            <div className="flex items-center gap-1 bg-zinc-800 px-2 py-0.5 rounded-md border border-zinc-700">
+            <div className="flex items-center gap-1 bg-zinc-800 px-2 py-0.5 rounded-md border border-zinc-700 shrink-0">
               <button
-                onClick={() => setZoomLevel((z) => Math.max(z - 10, 40))}
+                onClick={() => {
+                  userZoomedRef.current = true;
+                  setZoomLevel((z) => Math.max(z - 10, 30));
+                }}
                 className="p-1 text-zinc-400 hover:text-white cursor-pointer"
                 title="Zoom Out"
               >
@@ -739,7 +1283,10 @@ export default function ResumeBuilderPage() {
               </button>
               <span className="text-[11px] font-mono min-w-10 text-center">{zoomLevel}%</span>
               <button
-                onClick={() => setZoomLevel((z) => Math.min(z + 10, 150))}
+                onClick={() => {
+                  userZoomedRef.current = true;
+                  setZoomLevel((z) => Math.min(z + 10, 150));
+                }}
                 className="p-1 text-zinc-400 hover:text-white cursor-pointer"
                 title="Zoom In"
               >
@@ -748,8 +1295,8 @@ export default function ResumeBuilderPage() {
             </div>
 
             {/* Right: Dimension & Print */}
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] text-zinc-400 hidden sm:inline">
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="text-[10px] text-zinc-400 hidden lg:inline">
                 A4 — 210 × 297 mm
               </span>
               <button
@@ -763,35 +1310,145 @@ export default function ResumeBuilderPage() {
           </div>
 
           {/* Paper View Container */}
-          <div className="flex-1 overflow-auto p-4 sm:p-8 flex justify-center items-start bg-zinc-850">
+          <div
+            ref={previewViewportRef}
+            className="flex-1 overflow-auto p-3 sm:p-8 flex justify-center items-start bg-zinc-850"
+          >
             {previewFormat === "tex" ? (
-              <div className="w-full max-w-2xl bg-zinc-950 p-6 rounded-xl border border-zinc-800 font-mono text-xs text-emerald-400 overflow-x-auto shadow-2xl">
-                <div className="flex justify-between items-center pb-3 mb-3 border-b border-zinc-800">
-                  <span className="text-zinc-400 font-bold">LaTeX (.tex) Source Output</span>
+              <div className="w-full max-w-2xl bg-zinc-950 p-4 sm:p-6 rounded-xl border border-zinc-800 font-mono text-xs text-emerald-400 overflow-x-auto shadow-2xl">
+                <div className="flex justify-between items-center gap-2 pb-3 mb-3 border-b border-zinc-800">
+                  <span className="text-zinc-400 font-bold truncate">LaTeX (.tex) Source Output</span>
                   <button
                     onClick={handleDownloadTex}
-                    className="px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-sans font-bold cursor-pointer"
+                    className="px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-sans font-bold cursor-pointer shrink-0"
                   >
                     Download .tex
                   </button>
                 </div>
-                <pre className="whitespace-pre-wrap">{generateLatex(resumeData)}</pre>
+                <pre className="whitespace-pre-wrap break-words">{generateLatex(resumeData)}</pre>
               </div>
             ) : (
               <div
                 style={{
-                  transform: `scale(${zoomLevel / 100})`,
-                  transformOrigin: "top center",
-                  transition: "transform 0.15s ease-out",
+                  width: `${Math.round(794 * (zoomLevel / 100))}px`,
+                  height: `${Math.round(paperHeight * (zoomLevel / 100))}px`,
                 }}
-                className="origin-top"
+                className="shrink-0"
               >
-                <ResumePreview data={resumeData} />
+                <div
+                  ref={paperMeasureRef}
+                  style={{
+                    width: "794px",
+                    transform: `scale(${zoomLevel / 100})`,
+                    transformOrigin: "top left",
+                    transition: "transform 0.15s ease-out",
+                  }}
+                >
+                  <ResumePreview data={resumeData} />
+                </div>
               </div>
             )}
           </div>
         </div>
       </div>
+
+      {/* Centralized Template Gallery Modal */}
+      {isGalleryOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in duration-150">
+          <div className="bg-white dark:bg-zinc-900 rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-zinc-200 dark:border-zinc-800 overflow-hidden">
+            {/* Modal Header */}
+            <div className="px-6 py-4 border-b border-zinc-100 dark:border-zinc-800 flex items-center justify-between">
+              <div>
+                <h3 className="text-lg font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
+                  <Palette className="w-5 h-5 text-indigo-600" />
+                  <span>Resume Template Gallery</span>
+                </h3>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                  Choose any layout. Your data is 100% preserved when switching templates.
+                </p>
+              </div>
+              <button
+                onClick={() => setIsGalleryOpen(false)}
+                className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Template Grid */}
+            <div className="p-6 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {RESUME_TEMPLATES.map((tpl) => {
+                const isSelected = resumeData.templateId === tpl.id;
+                return (
+                  <div
+                    key={tpl.id}
+                    onClick={() => {
+                      handleTemplateSelect(tpl.id);
+                      setIsGalleryOpen(false);
+                    }}
+                    className={`rounded-xl border p-4 flex flex-col justify-between cursor-pointer transition-all hover:shadow-md ${
+                      isSelected
+                        ? "border-indigo-600 ring-2 ring-indigo-500/20 bg-indigo-50/40 dark:bg-indigo-950/20"
+                        : "border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 bg-white dark:bg-zinc-900"
+                    }`}
+                  >
+                    <div>
+                      {/* Top Badges */}
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400">
+                          {tpl.isFree ? "Free Included" : "Pro"}
+                        </span>
+                        {tpl.badge && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-400">
+                            {tpl.badge}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Title & Tag */}
+                      <h4 className="font-bold text-sm text-zinc-900 dark:text-zinc-100">
+                        {tpl.name}
+                      </h4>
+                      <p className="text-[11px] text-indigo-600 dark:text-indigo-400 font-medium mt-0.5">
+                        {tpl.tag}
+                      </p>
+
+                      {/* Description */}
+                      <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-2 line-clamp-3">
+                        {tpl.description}
+                      </p>
+
+                      {/* Recommended For */}
+                      <div className="mt-3 text-[11px] text-zinc-500 dark:text-zinc-400">
+                        <span className="font-semibold text-zinc-700 dark:text-zinc-300">Best for: </span>
+                        {tpl.recommendedFor}
+                      </div>
+                    </div>
+
+                    {/* Action */}
+                    <button
+                      className={`mt-4 w-full py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                        isSelected
+                          ? "bg-indigo-600 text-white"
+                          : "bg-zinc-100 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 hover:bg-indigo-50 hover:text-indigo-600"
+                      }`}
+                    >
+                      {isSelected ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Active Template</span>
+                        </>
+                      ) : (
+                        <span>Use This Template</span>
+                      )}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Resume Download Credits Payment Modal */}
       <ResumePaymentModal
@@ -843,6 +1500,317 @@ function generateLatex(data: IResumeData): string {
 
     return clean;
   };
+
+  if (data.templateId === "latex_developer") {
+    const getFaIcon = (label: string, url: string) => {
+      const lower = `${label} ${url}`.toLowerCase();
+      if (lower.includes("github")) return "\\faGithub";
+      if (lower.includes("linkedin")) return "\\faLinkedin";
+      return "\\faGlobe";
+    };
+
+    const contactLinksTex = [
+      visibility.showPhone !== false && personalInfo.phone
+        ? `\\href{tel:${escapeLatex(personalInfo.phone)}}{\\raisebox{-0.1\\height}\\faPhone\\ \\underline{${escapeLatex(personalInfo.phone)}}}`
+        : "",
+      visibility.showEmail !== false && personalInfo.email
+        ? `\\href{mailto:${escapeLatex(personalInfo.email)}}{\\raisebox{-0.2\\height}\\faEnvelope\\ \\underline{${escapeLatex(personalInfo.email)}}}`
+        : "",
+      ...(personalInfo.customLinks || []).map(
+        (l) =>
+          `\\href{${l.url}}{\\raisebox{-0.2\\height}${getFaIcon(l.label, l.url)}\\ \\underline{${escapeLatex(l.label || l.url)}}}`
+      ),
+    ]
+      .filter(Boolean)
+      .join(" ~ \n    ");
+
+    const sectionsTex = (
+      data.sectionOrder && data.sectionOrder.length > 0 ? data.sectionOrder : DEFAULT_SECTION_ORDER
+    )
+      .map((secKey) => {
+        switch (secKey) {
+          case "summary":
+            if (visibility.showObjective === false || !objective) return "";
+            return `
+%-----------SUMMARY-----------
+\\section{SUMMARY}
+  \\resumeSubHeadingListStart
+    \\resumeItem{\\normalsize{${escapeLatex(objective)}}}
+  \\resumeSubHeadingListEnd
+`;
+
+          case "education":
+            if (visibility.showEducation === false || !education?.length) return "";
+            return `
+%-----------EDUCATION-----------
+\\section{EDUCATION}
+  \\resumeSubHeadingListStart
+${education
+  .map(
+    (edu) => `    \\resumeSubheading
+      {${escapeLatex(edu.board || edu.qualification)}}{${escapeLatex(edu.year)}}
+      {${escapeLatex(edu.board ? edu.qualification : "")}${edu.percentage ? `${edu.board ? " - " : ""}${escapeLatex(edu.percentage)}` : ""}}{${escapeLatex(edu.board && edu.percentage ? edu.percentage : "")}}`
+  )
+  .join("\n")}
+  \\resumeSubHeadingListEnd
+`;
+
+          case "projects":
+            if (visibility.showProjects === false || !projects?.length) return "";
+            return `
+%-----------PROJECTS-----------
+\\section{PROJECTS}
+\\vspace{-1pt}
+\\resumeSubHeadingListStart
+${projects
+  .map((proj) => {
+    const titlePart = proj.link
+      ? `\\href{${proj.link}}{\\textbf{\\large{\\underline{${escapeLatex(proj.title)}}}}} \n\\href{${proj.link}}{\\raisebox{-0.1\\height}\\faExternalLink }`
+      : `\\textbf{\\large{\\underline{${escapeLatex(proj.title)}}}}`;
+    const techPart = proj.techStack ? ` \n$|$ \\large{\\underline{${escapeLatex(proj.techStack)}}}` : "";
+    const bullets = (proj.points || [])
+      .filter((p) => p.trim())
+      .map((p) => `\\resumeItem{\\normalsize{${escapeLatex(p)}}}`)
+      .join("\n");
+    return `
+\\resumeProjectHeading
+{${titlePart}${techPart}}{${escapeLatex(proj.duration || "")}}\\\\
+
+\\resumeItemListStart
+${bullets}
+\\resumeItemListEnd`;
+  })
+  .join("\n\n\\vspace{-10pt}\n")}
+
+\\resumeSubHeadingListEnd
+`;
+
+          case "experience":
+            if (visibility.showExperience === false || !experience?.length) return "";
+            return `
+%-----------EXPERIENCE-----------
+\\section{EXPERIENCE}
+\\resumeSubHeadingListStart
+${experience
+  .map((exp) => {
+    const pts = (exp.points || (exp.details ? exp.details.split("\n") : []))
+      .filter((p) => p.trim())
+      .map((p) => `\\resumeItem{${escapeLatex(p)}}`)
+      .join("\n");
+    return `
+\\resumeSubheading
+{${escapeLatex(exp.company || "")}}{${escapeLatex(exp.duration || "")}}
+{${escapeLatex(exp.title || "")}}{${escapeLatex(exp.location || "")}}
+\\resumeItemListStart
+${pts}
+\\resumeItemListEnd`;
+  })
+  .join("\n\n\\vspace{1pt}\n")}
+
+\\resumeSubHeadingListEnd
+\\vspace{-12pt}
+`;
+
+          case "skills":
+            if (visibility.showSkills === false || (!skillGroups?.length && !data.skills?.length)) return "";
+            return `
+%-----------PROGRAMMING SKILLS-----------
+\\section{TECHNICAL SKILLS}
+ \\begin{itemize}[leftmargin=0.15in, label={}]
+    \\small{\\item{
+    ${
+      skillGroups?.length
+        ? skillGroups
+            .map(
+              (sg) =>
+                `\\textbf{\\normalsize{${escapeLatex(sg.category)}:}}{ \\normalsize{${escapeLatex(sg.skills)}}} \\\\`
+            )
+            .join("\n     ")
+        : `\\textbf{\\normalsize{Skills:}}{ \\normalsize{${escapeLatex((data.skills || []).join(", "))}}}`
+    }
+    }}
+ \\end{itemize}
+ \\vspace{-15pt}
+`;
+
+          case "certifications":
+            if (visibility.showCertifications === false || !certifications?.length) return "";
+            return `
+%-----------CERTIFICATIONS-----------
+\\section{CERTIFICATIONS}
+  \\resumeSubHeadingListStart
+    \\resumeItemListStart
+${certifications
+  .map(
+    (c) =>
+      `      \\resumeItem{\\normalsize{\\textbf{${escapeLatex(c.name)}}${c.issuer ? ` -- ${escapeLatex(c.issuer)}` : ""}${c.date ? ` (${escapeLatex(c.date)})` : ""}}}`
+  )
+  .join("\n")}
+    \\resumeItemListEnd
+  \\resumeSubHeadingListEnd
+`;
+
+          case "achievements":
+            if (visibility.showAchievements === false || !achievements?.length) return "";
+            return `
+%-----------ACHIEVEMENTS-----------
+\\section{ACHIEVEMENTS}
+  \\resumeSubHeadingListStart
+    \\resumeItemListStart
+${achievements.map((a) => `      \\resumeItem{\\normalsize{${escapeLatex(a.text)}}}`).join("\n")}
+    \\resumeItemListEnd
+  \\resumeSubHeadingListEnd
+`;
+
+          case "volunteer":
+            if (visibility.showVolunteer === false || !data.volunteer?.length) return "";
+            return `
+%-----------INVOLVEMENT---------------
+\\section{INTERESTS \\& INVOLVEMENT}
+    \\resumeSubHeadingListStart
+        \\resumeItemListStart
+${data.volunteer
+  .map(
+    (v) =>
+      `            \\resumeItem{\\normalsize{\\textbf{${escapeLatex(v.role)}}${v.organization ? ` -- ${escapeLatex(v.organization)}` : ""}${v.duration ? ` (${escapeLatex(v.duration)})` : ""}${v.details ? `: ${escapeLatex(v.details)}` : ""}}}`
+  )
+  .join("\n")}
+        \\resumeItemListEnd
+    \\resumeSubHeadingListEnd
+ \\vspace{-11pt}
+`;
+
+          default:
+            return "";
+        }
+      })
+      .filter(Boolean)
+      .join("\n");
+
+    return `\\documentclass[letterpaper,11pt]{article}
+
+\\usepackage{latexsym}
+\\usepackage[empty]{fullpage}
+\\usepackage{titlesec}
+\\usepackage{marvosym}
+\\usepackage[usenames,dvipsnames]{color}
+\\usepackage{verbatim}
+\\usepackage{enumitem}
+\\usepackage[hidelinks]{hyperref}
+\\usepackage[english]{babel}
+\\usepackage{tabularx}
+\\usepackage{fontawesome5}
+\\usepackage{multicol}
+\\usepackage{graphicx}
+\\setlength{\\multicolsep}{-3.0pt}
+\\setlength{\\columnsep}{-1pt}
+\\input{glyphtounicode}
+
+\\RequirePackage{tikz}
+\\RequirePackage{xcolor}
+\\RequirePackage{fontawesome}
+\\usepackage{tikz}
+\\usetikzlibrary{svg.path}
+
+\\definecolor{cvblue}{HTML}{0E5484}
+\\definecolor{black}{HTML}{130810}
+\\definecolor{darkcolor}{HTML}{0F4539}
+\\definecolor{cvgreen}{HTML}{3BD80D}
+\\definecolor{taggreen}{HTML}{00E278}
+\\definecolor{SlateGrey}{HTML}{2E2E2E}
+\\definecolor{LightGrey}{HTML}{666666}
+\\colorlet{name}{black}
+\\colorlet{tagline}{darkcolor}
+\\colorlet{heading}{darkcolor}
+\\colorlet{headingrule}{cvblue}
+\\colorlet{accent}{darkcolor}
+\\colorlet{emphasis}{SlateGrey}
+\\colorlet{body}{LightGrey}
+
+% Adjust margins
+\\addtolength{\\oddsidemargin}{-0.6in}
+\\addtolength{\\evensidemargin}{-0.5in}
+\\addtolength{\\textwidth}{1.19in}
+\\addtolength{\\topmargin}{-.7in}
+\\addtolength{\\textheight}{1.4in}
+
+\\urlstyle{same}
+
+\\raggedbottom
+\\raggedright
+\\setlength{\\tabcolsep}{0in}
+
+% Sections formatting
+\\titleformat{\\section}{
+  \\vspace{-4pt}\\scshape\\raggedright\\large\\bfseries
+}{}{0em}{}[\\color{black}\\titlerule \\vspace{-5pt}]
+
+% Ensure that generate pdf is machine readable/ATS parsable
+\\pdfgentounicode=1
+
+%-------------------------
+% Custom commands
+\\newcommand{\\resumeItem}[1]{
+  \\item\\small{
+    {#1 \\vspace{-2pt}}
+  }
+}
+
+\\newcommand{\\classesList}[4]{
+    \\item\\small{
+        {#1 #2 #3 #4 \\vspace{-2pt}}
+  }
+}
+
+\\newcommand{\\resumeSubheading}[4]{
+  \\vspace{-2pt}\\item
+    \\begin{tabular*}{1.0\\textwidth}[t]{l@{\\extracolsep{\\fill}}r}
+      \\textbf{\\large#1} & \\textbf{\\small #2} \\\\
+      \\textit{\\large#3} & \\textit{\\small #4} \\\\
+    \\end{tabular*}\\vspace{-7pt}
+}
+
+\\newcommand{\\resumeSubSubheading}[2]{
+    \\item
+    \\begin{tabular*}{0.97\\textwidth}{l@{\\extracolsep{\\fill}}r}
+      \\textit{\\small#1} & \\textit{\\small #2} \\\\
+    \\end{tabular*}\\vspace{-7pt}
+}
+
+\\newcommand{\\resumeProjectHeading}[2]{
+    \\item
+    \\begin{tabular*}{1.001\\textwidth}{l@{\\extracolsep{\\fill}}r}
+      \\small#1 & \\textbf{\\small #2}\\\\
+    \\end{tabular*}\\vspace{-7pt}
+}
+
+\\newcommand{\\resumeSubItem}[1]{\\resumeItem{#1}\\vspace{-4pt}}
+
+\\renewcommand\\labelitemi{$\\vcenter{\\hbox{\\tiny$\\bullet$}}$}
+\\renewcommand\\labelitemii{$\\vcenter{\\hbox{\\tiny$\\bullet$}}$}
+
+\\newcommand{\\resumeSubHeadingListStart}{\\begin{itemize}[leftmargin=0.0in, label={}]}
+\\newcommand{\\resumeSubHeadingListEnd}{\\end{itemize}}
+\\newcommand{\\resumeItemListStart}{\\begin{itemize}}
+\\newcommand{\\resumeItemListEnd}{\\end{itemize}\\vspace{-5pt}}
+
+\\newcommand\\sbullet[1][.5]{\\mathbin{\\vcenter{\\hbox{\\scalebox{#1}{$\\bullet$}}}}}
+
+%-------------------------------------------
+%%%%%%  RESUME STARTS HERE  %%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\\begin{document}
+
+%----------HEADING----------
+\\begin{center}
+    {\\Huge \\scshape ${escapeLatex(personalInfo.name || "Your Name")}} \\\\ \\vspace{1pt}
+    ${visibility.showAddress !== false && personalInfo.address ? `${escapeLatex(personalInfo.address)} \\\\ \\vspace{1pt}` : ""}
+    \\small ${contactLinksTex}
+\\end{center}
+${sectionsTex}
+\\end{document}
+`;
+  }
 
   return `%-------------------------
 % Resume in LaTeX

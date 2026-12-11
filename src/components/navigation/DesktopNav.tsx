@@ -43,7 +43,7 @@ export function DesktopNav() {
 
   return (
     <nav
-      className="hidden md:flex items-center gap-1.5 lg:gap-2.5"
+      className="hidden lg:flex items-center gap-1 xl:gap-2 min-w-0"
       aria-label="Main Navigation"
     >
       {NAVIGATION_CONFIG.map((category) => {
@@ -57,7 +57,7 @@ export function DesktopNav() {
               key={category.id}
               href={category.href || "/"}
               className={cn(
-                "group inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-all duration-150 outline-none select-none cursor-pointer",
+                "group inline-flex items-center gap-1.5 rounded-lg px-2 xl:px-3 py-2 text-[13px] xl:text-sm font-medium transition-all duration-150 outline-none select-none cursor-pointer whitespace-nowrap",
                 "hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-white/10 dark:hover:text-white",
                 "focus-visible:ring-2 focus-visible:ring-primary/40",
                 categoryActive
@@ -93,7 +93,7 @@ export function DesktopNav() {
               delay={80}
               closeDelay={120}
               className={cn(
-                "group inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-all duration-150 outline-none select-none cursor-pointer",
+                "group inline-flex items-center gap-1.5 rounded-lg px-2 xl:px-3 py-2 text-[13px] xl:text-sm font-medium transition-all duration-150 outline-none select-none cursor-pointer whitespace-nowrap",
                 "hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-white/10 dark:hover:text-white",
                 "focus-visible:ring-2 focus-visible:ring-primary/40",
                 categoryActive
@@ -130,7 +130,7 @@ export function DesktopNav() {
               side="bottom"
               align="start"
               sideOffset={8}
-              className="w-84 sm:w-92 p-2 rounded-2xl shadow-2xl border-zinc-200/90 dark:border-white/10 bg-white/95 dark:bg-zinc-950/95 backdrop-blur-xl"
+              className="w-[min(90vw,22rem)] sm:w-92 p-2 rounded-2xl shadow-2xl border-zinc-200/90 dark:border-white/10 bg-white/95 dark:bg-zinc-950/95 backdrop-blur-xl"
             >
               {category.description && (
                 <div className="px-3 pt-2 pb-2">
@@ -190,7 +190,7 @@ export function DesktopNav() {
                         <DropdownMenuSubContent
                           sideOffset={6}
                           align="start"
-                          className="w-80 p-2 rounded-2xl shadow-2xl border-zinc-200/90 dark:border-white/10 bg-white/95 dark:bg-zinc-950/95 backdrop-blur-xl"
+                          className="w-72 xl:w-80 p-2 rounded-2xl shadow-2xl border-zinc-200/90 dark:border-white/10 bg-white/95 dark:bg-zinc-950/95 backdrop-blur-xl"
                         >
                           <DropdownMenuLabel className="px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
                             {item.title}

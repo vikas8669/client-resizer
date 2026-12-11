@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { Phone, Mail, Globe, Github, Linkedin, ExternalLink } from "lucide-react";
 import { IResumeData, ResumeSectionKey, DEFAULT_SECTION_ORDER } from "../types";
 
 interface ResumePreviewProps {
@@ -13,6 +14,8 @@ export const ResumePreview: React.FC<ResumePreviewProps> = ({ data }) => {
   switch (templateId) {
     case "classic_ats":
       return <ClassicAtsTemplate data={data} />;
+    case "latex_developer":
+      return <LatexDeveloperTemplate data={data} />;
     case "executive":
       return <ExecutiveTemplate data={data} />;
     case "minimal":
@@ -1787,6 +1790,461 @@ export const TechCompactTemplate: React.FC<{ data: IResumeData }> = ({ data }) =
           ))}
         </div>
       )}
+    </div>
+  );
+};
+
+/* =========================================================
+   TEMPLATE 6: LATEX DEVELOPER (EXACT USER LATEX FORMAT)
+   ========================================================= */
+const LatexTinyBulletList: React.FC<{ items: string[] }> = ({ items }) => {
+  if (!items || items.length === 0) return null;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "2px", marginTop: "3px", paddingLeft: "18px" }}>
+      {items.map((item, idx) => (
+        <div
+          key={idx}
+          style={{
+            display: "flex",
+            alignItems: "flex-start",
+            gap: "7px",
+            fontSize: "11px",
+            lineHeight: "1.38",
+            color: "#130810",
+          }}
+        >
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: "8px",
+              lineHeight: "1",
+              color: "#000000",
+              userSelect: "none",
+              marginTop: "4px",
+              flexShrink: 0,
+            }}
+          >
+            ●
+          </span>
+          <span style={{ flex: 1 }}>{renderFormattedText(cleanBulletPrefix(item))}</span>
+        </div>
+      ))}
+    </div>
+  );
+};
+
+const LatexExactSectionHeader: React.FC<{ title: string }> = ({ title }) => (
+  <div style={{ marginBottom: "6px", width: "100%", display: "block" }}>
+    <div
+      style={{
+        fontSize: "13px",
+        fontWeight: "bold",
+        fontVariant: "small-caps",
+        textTransform: "uppercase",
+        letterSpacing: "0.04em",
+        color: "#000000",
+        lineHeight: "1.2",
+        paddingBottom: "3px",
+      }}
+    >
+      {title}
+    </div>
+    <div
+      style={{
+        width: "100%",
+        height: "1px",
+        backgroundColor: "#000000",
+        border: "none",
+        margin: "0",
+      }}
+    />
+  </div>
+);
+
+const getLinkIcon = (label: string, url: string) => {
+  const lower = `${label} ${url}`.toLowerCase();
+  if (lower.includes("github")) return <Github size={11} style={{ display: "inline", flexShrink: 0 }} />;
+  if (lower.includes("linkedin")) return <Linkedin size={11} style={{ display: "inline", flexShrink: 0 }} />;
+  return <Globe size={11} style={{ display: "inline", flexShrink: 0 }} />;
+};
+
+export const LatexDeveloperTemplate: React.FC<{ data: IResumeData }> = ({ data }) => {
+  const {
+    personalInfo,
+    visibility = {},
+    objective,
+    skillGroups = [],
+    skills = [],
+    experience = [],
+    projects = [],
+    education = [],
+    certifications = [],
+    achievements = [],
+    volunteer = [],
+  } = data;
+
+  const links = personalInfo.customLinks || [];
+  const sectionOrder = data.sectionOrder && data.sectionOrder.length > 0 ? data.sectionOrder : DEFAULT_SECTION_ORDER;
+
+  const renderSection = (secKey: ResumeSectionKey) => {
+    switch (secKey) {
+      case "summary":
+        return visibility.showObjective !== false && objective ? (
+          <div style={{ marginBottom: "11px" }}>
+            <LatexExactSectionHeader title="SUMMARY" />
+            <p
+              style={{
+                margin: 0,
+                fontSize: "11px",
+                lineHeight: "1.4",
+                color: "#130810",
+                textAlign: "left",
+              }}
+            >
+              {renderFormattedText(objective)}
+            </p>
+          </div>
+        ) : null;
+
+      case "education":
+        return visibility.showEducation !== false && education.length > 0 ? (
+          <div style={{ marginBottom: "11px" }}>
+            <LatexExactSectionHeader title="EDUCATION" />
+            <div style={{ display: "flex", flexDirection: "column", gap: "5px" }}>
+              {education.map((edu, idx) => (
+                <div key={idx}>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "baseline",
+                      gap: "12px",
+                    }}
+                  >
+                    <span style={{ fontWeight: "bold", fontSize: "12.5px", color: "#000000" }}>
+                      {edu.board || edu.qualification}
+                    </span>
+                    <span style={{ fontWeight: "bold", fontSize: "11px", color: "#000000", whiteSpace: "nowrap" }}>
+                      {edu.year}
+                    </span>
+                  </div>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "baseline",
+                      gap: "12px",
+                      fontStyle: "italic",
+                    }}
+                  >
+                    <span style={{ fontSize: "12px", color: "#130810" }}>
+                      {edu.board ? edu.qualification : ""}
+                      {edu.percentage ? `${edu.board ? " – " : ""}${edu.percentage}` : ""}
+                    </span>
+                    {edu.board && edu.percentage && (
+                      <span style={{ fontSize: "11px", color: "#130810", whiteSpace: "nowrap" }}>
+                        {edu.percentage}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : null;
+
+      case "projects":
+        return visibility.showProjects !== false && projects.length > 0 ? (
+          <div style={{ marginBottom: "11px" }}>
+            <LatexExactSectionHeader title="PROJECTS" />
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+              {projects.map((proj) => (
+                <div key={proj.id}>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "baseline",
+                      gap: "10px",
+                    }}
+                  >
+                    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "4px" }}>
+                      {proj.link ? (
+                        <a
+                          href={proj.link}
+                          target="_blank"
+                          rel="noreferrer"
+                          style={{
+                            fontWeight: "bold",
+                            fontSize: "12.5px",
+                            color: "#000000",
+                            textDecoration: "underline",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "4px",
+                          }}
+                        >
+                          <span>{renderFormattedText(proj.title)}</span>
+                          <ExternalLink size={10} style={{ display: "inline", flexShrink: 0 }} />
+                        </a>
+                      ) : (
+                        <span
+                          style={{
+                            fontWeight: "bold",
+                            fontSize: "12.5px",
+                            color: "#000000",
+                            textDecoration: "underline",
+                          }}
+                        >
+                          {renderFormattedText(proj.title)}
+                        </span>
+                      )}
+                      {proj.techStack && (
+                        <>
+                          <span style={{ fontSize: "12px", color: "#000000" }}>|</span>
+                          <span style={{ fontSize: "12px", color: "#000000", textDecoration: "underline" }}>
+                            {renderFormattedText(proj.techStack)}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                    {proj.duration && (
+                      <span style={{ fontWeight: "bold", fontSize: "11px", color: "#000000", whiteSpace: "nowrap" }}>
+                        {proj.duration}
+                      </span>
+                    )}
+                  </div>
+
+                  {proj.points && proj.points.length > 0 && <LatexTinyBulletList items={proj.points} />}
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : null;
+
+      case "experience":
+        return visibility.showExperience !== false && experience.length > 0 ? (
+          <div style={{ marginBottom: "11px" }}>
+            <LatexExactSectionHeader title="EXPERIENCE" />
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+              {experience.map((exp, idx) => {
+                const points = getExperiencePoints(exp);
+                return (
+                  <div key={idx}>
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "baseline",
+                        gap: "12px",
+                      }}
+                    >
+                      <span style={{ fontWeight: "bold", fontSize: "12.5px", color: "#000000" }}>
+                        {exp.company || "Company Name"}
+                      </span>
+                      <span style={{ fontWeight: "bold", fontSize: "11px", color: "#000000", whiteSpace: "nowrap" }}>
+                        {exp.duration}
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "baseline",
+                        gap: "12px",
+                        fontStyle: "italic",
+                        marginBottom: "2px",
+                      }}
+                    >
+                      <span style={{ fontSize: "12px", color: "#130810" }}>{exp.title}</span>
+                      {exp.location && (
+                        <span style={{ fontSize: "11px", color: "#130810", whiteSpace: "nowrap" }}>
+                          {exp.location}
+                        </span>
+                      )}
+                    </div>
+                    {points.length > 0 && <LatexTinyBulletList items={points} />}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : null;
+
+      case "skills":
+        return visibility.showSkills !== false && (skillGroups.length > 0 || skills.length > 0) ? (
+          <div style={{ marginBottom: "11px" }}>
+            <LatexExactSectionHeader title="TECHNICAL SKILLS" />
+            <div style={{ paddingLeft: "14px", display: "flex", flexDirection: "column", gap: "2px" }}>
+              {skillGroups.length > 0 ? (
+                skillGroups.map((sg) => (
+                  <div key={sg.id} style={{ fontSize: "11.5px", lineHeight: "1.38", color: "#130810" }}>
+                    <span style={{ fontWeight: "bold", color: "#000000" }}>{sg.category}: </span>
+                    <span>{sg.skills}</span>
+                  </div>
+                ))
+              ) : (
+                <div style={{ fontSize: "11.5px", lineHeight: "1.38", color: "#130810" }}>
+                  <span style={{ fontWeight: "bold", color: "#000000" }}>Skills: </span>
+                  {skills.join(", ")}
+                </div>
+              )}
+            </div>
+          </div>
+        ) : null;
+
+      case "certifications":
+        return visibility.showCertifications !== false && certifications.length > 0 ? (
+          <div style={{ marginBottom: "11px" }}>
+            <LatexExactSectionHeader title="CERTIFICATIONS" />
+            <LatexTinyBulletList
+              items={certifications.map(
+                (c) => `**${c.name}**${c.issuer ? ` – ${c.issuer}` : ""}${c.date ? ` (${c.date})` : ""}`
+              )}
+            />
+          </div>
+        ) : null;
+
+      case "achievements":
+        return visibility.showAchievements !== false && achievements.length > 0 ? (
+          <div style={{ marginBottom: "11px" }}>
+            <LatexExactSectionHeader title="ACHIEVEMENTS & HONORS" />
+            <LatexTinyBulletList items={achievements.map((a) => a.text)} />
+          </div>
+        ) : null;
+
+      case "volunteer":
+        return visibility.showVolunteer !== false && volunteer.length > 0 ? (
+          <div style={{ marginBottom: "11px" }}>
+            <LatexExactSectionHeader title="INTERESTS & INVOLVEMENT" />
+            <LatexTinyBulletList
+              items={volunteer.map(
+                (v) =>
+                  `**${v.role}**${v.organization ? ` – ${v.organization}` : ""}${v.duration ? ` (${v.duration})` : ""}${
+                    v.details ? `: ${v.details}` : ""
+                  }`
+              )}
+            />
+          </div>
+        ) : null;
+
+      default:
+        return null;
+    }
+  };
+
+  return (
+    <div
+      id="resume-paper"
+      className="w-full bg-white text-black shadow-xl mx-auto rounded-xs select-text text-left print:shadow-none print:m-0"
+      style={{
+        width: "100%",
+        maxWidth: "794px",
+        minHeight: "1123px",
+        fontFamily: "'Times New Roman', Times, Georgia, serif",
+        color: "#130810",
+        backgroundColor: "#ffffff",
+        padding: "24px 32px",
+        boxSizing: "border-box",
+        fontSize: "11.5px",
+        lineHeight: "1.38",
+      }}
+    >
+      {/* ── CENTERED HEADER (\Huge \scshape Name, Address, Icon+Underlined Links) ── */}
+      <div style={{ textAlign: "center", marginBottom: "10px" }}>
+        <h1
+          style={{
+            fontSize: "27px",
+            fontWeight: "normal",
+            fontVariant: "small-caps",
+            letterSpacing: "0.03em",
+            margin: "0 0 2px 0",
+            color: "#130810",
+            lineHeight: "1.1",
+            fontFamily: "'Times New Roman', Times, Georgia, serif",
+          }}
+        >
+          {personalInfo.name || "Your Full Name"}
+        </h1>
+
+        {visibility.showAddress !== false && personalInfo.address && (
+          <div style={{ fontSize: "11.5px", color: "#130810", marginBottom: "2px", lineHeight: "1.3" }}>
+            {personalInfo.address}
+          </div>
+        )}
+
+        <div
+          style={{
+            fontSize: "11px",
+            color: "#130810",
+            display: "flex",
+            flexWrap: "wrap",
+            justifyContent: "center",
+            alignItems: "center",
+            rowGap: "3px",
+            columnGap: "10px",
+            lineHeight: "1.3",
+          }}
+        >
+          {visibility.showPhone !== false && personalInfo.phone && (
+            <a
+              href={`tel:${personalInfo.phone}`}
+              style={{
+                color: "#130810",
+                textDecoration: "none",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "3px",
+              }}
+            >
+              <Phone size={10} style={{ display: "inline", flexShrink: 0 }} />
+              <span style={{ textDecoration: "underline" }}>{personalInfo.phone}</span>
+            </a>
+          )}
+
+          {visibility.showEmail !== false && personalInfo.email && (
+            <a
+              href={`mailto:${personalInfo.email}`}
+              style={{
+                color: "#130810",
+                textDecoration: "none",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "3px",
+              }}
+            >
+              <Mail size={10} style={{ display: "inline", flexShrink: 0 }} />
+              <span style={{ textDecoration: "underline" }}>{personalInfo.email}</span>
+            </a>
+          )}
+
+          {links.map((link) => (
+            <a
+              key={link.id}
+              href={link.url}
+              target="_blank"
+              rel="noreferrer"
+              style={{
+                color: "#130810",
+                textDecoration: "none",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "3px",
+              }}
+            >
+              {getLinkIcon(link.label, link.url)}
+              <span style={{ textDecoration: "underline" }}>{link.label || link.url}</span>
+            </a>
+          ))}
+        </div>
+      </div>
+
+      {/* ── DYNAMIC SECTIONS ── */}
+      {sectionOrder.map((secKey) => (
+        <React.Fragment key={secKey}>{renderSection(secKey)}</React.Fragment>
+      ))}
     </div>
   );
 };

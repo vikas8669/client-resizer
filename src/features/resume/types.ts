@@ -107,6 +107,7 @@ export interface IPersonalInfo {
 
 export type ResumeTemplateId = 
   | "classic_ats" 
+  | "latex_developer"
   | "traditional" 
   | "executive" 
   | "minimal" 
@@ -153,6 +154,8 @@ export interface IResumeData {
   headerTitle?: string;
   jobTitle?: string;
   templateId: ResumeTemplateId;
+  templateVersion?: string;
+  revision?: number;
   personalInfo: IPersonalInfo;
   visibility: IPersonalVisibility;
   sectionOrder?: ResumeSectionKey[];
@@ -166,6 +169,7 @@ export interface IResumeData {
   achievements: IAchievement[];
   volunteer: IVolunteer[];
   customSections: ICustomSection[];
+  isArchived?: boolean;
   cloudinaryUrl?: string;
   cloudinaryPublicId?: string;
   createdAt?: string;

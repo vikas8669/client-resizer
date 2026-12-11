@@ -153,7 +153,7 @@ export const ResumeForm: React.FC<ResumeFormProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 self-end sm:self-center">
+        <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto">
           {/* Position Order Up/Down */}
           <div className="flex items-center bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl p-0.5">
             <button
@@ -191,7 +191,7 @@ export const ResumeForm: React.FC<ResumeFormProps> = ({
           <button
   type="button"
   onClick={() => toggleSectionVisibility(secKey)}
-  className={`inline-flex h-8 min-w-[120px] items-center justify-center whitespace-nowrap rounded-xl px-6 text-xs leading-none font-semibold transition-colors cursor-pointer ${
+  className={`inline-flex h-8 min-w-[104px] sm:min-w-[120px] items-center justify-center whitespace-nowrap rounded-xl px-4 sm:px-6 text-xs leading-none font-semibold transition-colors cursor-pointer ${
     isVisible
       ? "bg-zinc-200 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 dark:hover:text-red-400"
       : "bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm"
@@ -661,26 +661,28 @@ export const ResumeForm: React.FC<ResumeFormProps> = ({
 
               <div className="space-y-2.5">
                 {(data.personalInfo.customLinks || []).map((link) => (
-                  <div key={link.id} className="flex items-center gap-2">
+                  <div key={link.id} className="flex flex-col sm:flex-row sm:items-center gap-2">
                     <Input
                       value={link.label}
                       onChange={(e) => updateCustomLink(link.id, "label", e.target.value)}
                       placeholder="Label (e.g. GitHub)"
-                      className="w-1/3 h-10 rounded-xl text-xs border-zinc-200 dark:border-zinc-800"
+                      className="w-full sm:w-1/3 h-10 rounded-xl text-xs border-zinc-200 dark:border-zinc-800"
                     />
-                    <Input
-                      value={link.url}
-                      onChange={(e) => updateCustomLink(link.id, "url", e.target.value)}
-                      placeholder="https://..."
-                      className="flex-1 h-10 rounded-xl text-xs border-zinc-200 dark:border-zinc-800"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => removeCustomLink(link.id)}
-                      className="p-2 text-zinc-400 hover:text-red-500 transition-colors rounded-lg cursor-pointer"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
+                    <div className="flex items-center gap-2 flex-1">
+                      <Input
+                        value={link.url}
+                        onChange={(e) => updateCustomLink(link.id, "url", e.target.value)}
+                        placeholder="https://..."
+                        className="flex-1 h-10 rounded-xl text-xs border-zinc-200 dark:border-zinc-800"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => removeCustomLink(link.id)}
+                        className="p-2 text-zinc-400 hover:text-red-500 transition-colors rounded-lg cursor-pointer shrink-0"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -804,7 +806,7 @@ export const ResumeForm: React.FC<ResumeFormProps> = ({
 
             {/* Categorized Technical Skills */}
             <div>
-              <div className="flex items-center justify-between mb-2">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2">
                 <div>
                   <Label className="text-[11px] font-bold text-zinc-500 uppercase tracking-wider">
                     Categorized Technical Skills (Classic ATS / Developer)
@@ -862,7 +864,7 @@ export const ResumeForm: React.FC<ResumeFormProps> = ({
           <div className="space-y-6 max-w-xl animate-in fade-in-50 duration-200">
             {renderSectionControl("experience")}
 
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <Label className="text-[11px] font-bold text-zinc-500 uppercase tracking-wider">
                   Work Experience
@@ -872,7 +874,7 @@ export const ResumeForm: React.FC<ResumeFormProps> = ({
               <Button
                 onClick={addExperience}
                 size="sm"
-                className="rounded-xl text-xs gap-1 bg-blue-600 hover:bg-blue-700 text-white cursor-pointer"
+                className="rounded-xl text-xs gap-1 bg-blue-600 hover:bg-blue-700 text-white cursor-pointer self-start sm:self-auto"
               >
                 <Plus className="w-3.5 h-3.5" /> Add Experience
               </Button>
@@ -954,7 +956,7 @@ export const ResumeForm: React.FC<ResumeFormProps> = ({
                         </button>
                       </div>
 
-                      <div className="flex items-center gap-1.5 text-[10.5px] text-zinc-500 dark:text-zinc-400 bg-amber-500/10 border border-amber-500/20 px-2.5 py-1 rounded-md mb-2">
+                      <div className="flex items-center gap-1.5 flex-wrap text-[10.5px] text-zinc-500 dark:text-zinc-400 bg-amber-500/10 border border-amber-500/20 px-2.5 py-1 rounded-md mb-2">
                         <span className="font-semibold text-amber-700 dark:text-amber-400">💡 Highlight:</span>
                         <span>Use <code className="bg-white dark:bg-zinc-800 font-bold px-1 rounded text-zinc-800 dark:text-zinc-200">**bold words**</code> or <code className="bg-yellow-100 text-yellow-900 px-1 rounded font-mono">==marker==</code></span>
                       </div>
@@ -992,7 +994,7 @@ export const ResumeForm: React.FC<ResumeFormProps> = ({
           <div className="space-y-6 max-w-xl animate-in fade-in-50 duration-200">
             {renderSectionControl("projects")}
 
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <Label className="text-[11px] font-bold text-zinc-500 uppercase tracking-wider">
                   Technical Projects
@@ -1002,7 +1004,7 @@ export const ResumeForm: React.FC<ResumeFormProps> = ({
               <Button
                 onClick={addProject}
                 size="sm"
-                className="rounded-xl text-xs gap-1 bg-blue-600 hover:bg-blue-700 text-white cursor-pointer"
+                className="rounded-xl text-xs gap-1 bg-blue-600 hover:bg-blue-700 text-white cursor-pointer self-start sm:self-auto"
               >
                 <Plus className="w-3.5 h-3.5" /> Add Project
               </Button>
@@ -1081,7 +1083,7 @@ export const ResumeForm: React.FC<ResumeFormProps> = ({
                       </button>
                     </div>
 
-                    <div className="flex items-center gap-1.5 text-[10.5px] text-zinc-500 dark:text-zinc-400 bg-amber-500/10 border border-amber-500/20 px-2.5 py-1 rounded-md mb-2">
+                    <div className="flex items-center gap-1.5 flex-wrap text-[10.5px] text-zinc-500 dark:text-zinc-400 bg-amber-500/10 border border-amber-500/20 px-2.5 py-1 rounded-md mb-2">
                       <span className="font-semibold text-amber-700 dark:text-amber-400">💡 Highlight:</span>
                       <span>Use <code className="bg-white dark:bg-zinc-800 font-bold px-1 rounded text-zinc-800 dark:text-zinc-200">**bold words**</code> or <code className="bg-yellow-100 text-yellow-900 px-1 rounded font-mono">==marker==</code></span>
                     </div>
@@ -1118,7 +1120,7 @@ export const ResumeForm: React.FC<ResumeFormProps> = ({
           <div className="space-y-6 max-w-xl animate-in fade-in-50 duration-200">
             {renderSectionControl("education")}
 
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <Label className="text-[11px] font-bold text-zinc-500 uppercase tracking-wider">
                   Education & Qualifications
@@ -1128,7 +1130,7 @@ export const ResumeForm: React.FC<ResumeFormProps> = ({
               <Button
                 onClick={addEducation}
                 size="sm"
-                className="rounded-xl text-xs gap-1 bg-blue-600 hover:bg-blue-700 text-white cursor-pointer"
+                className="rounded-xl text-xs gap-1 bg-blue-600 hover:bg-blue-700 text-white cursor-pointer self-start sm:self-auto"
               >
                 <Plus className="w-3.5 h-3.5" /> Add Degree
               </Button>
@@ -1202,7 +1204,7 @@ export const ResumeForm: React.FC<ResumeFormProps> = ({
           <div className="space-y-6 max-w-xl animate-in fade-in-50 duration-200">
             {renderSectionControl("certifications")}
 
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <Label className="text-[11px] font-bold text-zinc-500 uppercase tracking-wider">
                   Licenses & Certifications
@@ -1212,7 +1214,7 @@ export const ResumeForm: React.FC<ResumeFormProps> = ({
               <Button
                 onClick={addCertification}
                 size="sm"
-                className="rounded-xl text-xs gap-1 bg-blue-600 hover:bg-blue-700 text-white cursor-pointer"
+                className="rounded-xl text-xs gap-1 bg-blue-600 hover:bg-blue-700 text-white cursor-pointer self-start sm:self-auto"
               >
                 <Plus className="w-3.5 h-3.5" /> Add Certificate
               </Button>
@@ -1239,7 +1241,7 @@ export const ResumeForm: React.FC<ResumeFormProps> = ({
                       <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <Input
                       value={cert.issuer || ""}
                       onChange={(e) => updateCertification(cert.id, "issuer", e.target.value)}
@@ -1264,7 +1266,7 @@ export const ResumeForm: React.FC<ResumeFormProps> = ({
           <div className="space-y-6 max-w-xl animate-in fade-in-50 duration-200">
             {renderSectionControl("achievements")}
 
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <Label className="text-[11px] font-bold text-zinc-500 uppercase tracking-wider">
                   Achievements & Honors
@@ -1274,7 +1276,7 @@ export const ResumeForm: React.FC<ResumeFormProps> = ({
               <Button
                 onClick={addAchievement}
                 size="sm"
-                className="rounded-xl text-xs gap-1 bg-blue-600 hover:bg-blue-700 text-white cursor-pointer"
+                className="rounded-xl text-xs gap-1 bg-blue-600 hover:bg-blue-700 text-white cursor-pointer self-start sm:self-auto"
               >
                 <Plus className="w-3.5 h-3.5" /> Add Achievement
               </Button>
@@ -1308,7 +1310,7 @@ export const ResumeForm: React.FC<ResumeFormProps> = ({
           <div className="space-y-6 max-w-xl animate-in fade-in-50 duration-200">
             {renderSectionControl("volunteer")}
 
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <Label className="text-[11px] font-bold text-zinc-500 uppercase tracking-wider">
                   Leadership & Volunteer Experience
@@ -1318,7 +1320,7 @@ export const ResumeForm: React.FC<ResumeFormProps> = ({
               <Button
                 onClick={addVolunteer}
                 size="sm"
-                className="rounded-xl text-xs gap-1 bg-blue-600 hover:bg-blue-700 text-white cursor-pointer"
+                className="rounded-xl text-xs gap-1 bg-blue-600 hover:bg-blue-700 text-white cursor-pointer self-start sm:self-auto"
               >
                 <Plus className="w-3.5 h-3.5" /> Add Volunteer
               </Button>
@@ -1345,7 +1347,7 @@ export const ResumeForm: React.FC<ResumeFormProps> = ({
                       <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <Input
                       value={v.organization || ""}
                       onChange={(e) => updateVolunteer(v.id, "organization", e.target.value)}

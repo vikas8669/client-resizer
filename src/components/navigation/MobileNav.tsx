@@ -27,7 +27,6 @@ import {
   SheetClose,
 } from "@/components/ui/sheet";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { toast } from "sonner";
 import { Separator } from "@/components/ui/separator";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -84,7 +83,7 @@ export function MobileNav({ user }: MobileNavProps) {
   };
 
   return (
-    <div className="md:hidden flex items-center gap-2">
+    <div className="lg:hidden flex items-center gap-1.5 sm:gap-2 shrink-0">
       <ThemeToggle />
 
       <Sheet open={isOpen} onOpenChange={setIsOpen}>
@@ -104,14 +103,14 @@ export function MobileNav({ user }: MobileNavProps) {
         <SheetContent
           side="right"
           showCloseButton={false}
-          className="w-[90vw] sm:max-w-md p-0 flex flex-col bg-white dark:bg-zinc-950 border-zinc-200 dark:border-white/10"
+          className="w-[90vw] max-w-[360px] sm:max-w-md h-[100dvh] max-h-[100dvh] p-0 gap-0 flex flex-col bg-white dark:bg-zinc-950 border-zinc-200 dark:border-white/10 overflow-hidden"
         >
           {/* Header */}
-          <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-100 dark:border-white/10">
-            <Link href="/" onClick={closeSheet} className="flex items-center gap-2">
+          <div className="flex items-center justify-between gap-2 px-4 py-3.5 border-b border-zinc-100 dark:border-white/10 shrink-0">
+            <Link href="/" onClick={closeSheet} className="flex items-center gap-2 min-w-0 shrink">
               <Logo />
             </Link>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 shrink-0">
               <ThemeToggle />
               <SheetClose
                 render={
@@ -135,18 +134,30 @@ export function MobileNav({ user }: MobileNavProps) {
           </div>
 
           {/* Scrollable Content */}
-          <ScrollArea className="flex-1 px-4 py-4">
+          <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 py-4 pb-8">
             {/* Quick Actions */}
-            <div className="grid grid-cols-2 gap-2 mb-4">
+            <div className={cn("grid gap-2 mb-4", !user ? "grid-cols-2" : "grid-cols-1")}>
+              {!user && (
+                <Link
+                  href="/login"
+                  onClick={closeSheet}
+                  className={cn(
+                    buttonVariants({ variant: "outline" }),
+                    "w-full h-10 rounded-xl font-semibold text-xs px-3 whitespace-nowrap"
+                  )}
+                >
+                  Log in
+                </Link>
+              )}
               <Link
                 href="/product"
                 onClick={closeSheet}
                 className={cn(
                   buttonVariants({ variant: "default" }),
-                  "w-full rounded-xl py-5 font-semibold text-xs shadow-md"
+                  "w-full h-10 rounded-xl font-semibold text-xs px-3 shadow-md whitespace-nowrap"
                 )}
               >
-                Get Started Free
+                Get Started
               </Link>
             </div>
 
@@ -179,19 +190,19 @@ export function MobileNav({ user }: MobileNavProps) {
                             <CategoryIcon className="w-4 h-4" />
                           </div>
                         )}
-                        <div>
+                        <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5">
-                            <span className="text-sm font-bold text-zinc-900 dark:text-white">
+                            <span className="text-sm font-bold text-zinc-900 dark:text-white truncate">
                               {category.title}
                             </span>
                             {category.badge && (
-                              <span className="bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-blue-300 text-[10px] px-1.5 py-0.2 rounded font-bold uppercase tracking-wider">
+                              <span className="bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-blue-300 text-[10px] px-1.5 py-0.2 rounded font-bold uppercase tracking-wider shrink-0">
                                 {category.badge}
                               </span>
                             )}
                           </div>
                           {category.description && (
-                            <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate max-w-[200px]">
+                            <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
                               {category.description}
                             </p>
                           )}
@@ -219,19 +230,19 @@ export function MobileNav({ user }: MobileNavProps) {
                             <CategoryIcon className="w-4 h-4" />
                           </div>
                         )}
-                        <div>
+                        <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5">
-                            <span className="text-sm font-bold text-zinc-900 dark:text-white">
+                            <span className="text-sm font-bold text-zinc-900 dark:text-white truncate">
                               {category.title}
                             </span>
                             {category.badge && (
-                              <span className="bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-blue-300 text-[10px] px-1.5 py-0.2 rounded font-bold uppercase tracking-wider">
+                              <span className="bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-blue-300 text-[10px] px-1.5 py-0.2 rounded font-bold uppercase tracking-wider shrink-0">
                                 {category.badge}
                               </span>
                             )}
                           </div>
                           {category.description && (
-                            <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate max-w-[200px]">
+                            <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
                               {category.description}
                             </p>
                           )}
@@ -420,22 +431,22 @@ export function MobileNav({ user }: MobileNavProps) {
                       onClick={closeSheet}
                       className={cn(
                         buttonVariants({ variant: "outline", size: "sm" }),
-                        "rounded-xl justify-start text-xs py-4"
+                        "h-9 rounded-xl justify-start text-xs px-2.5 min-w-0"
                       )}
                     >
-                      <LayoutDashboard className="w-3.5 h-3.5 mr-1.5" />
-                      Dashboard
+                      <LayoutDashboard className="w-3.5 h-3.5 mr-1.5 shrink-0" />
+                      <span className="truncate">Dashboard</span>
                     </Link>
                     <Link
                       href="/dashboard/settings"
                       onClick={closeSheet}
                       className={cn(
                         buttonVariants({ variant: "outline", size: "sm" }),
-                        "rounded-xl justify-start text-xs py-4"
+                        "h-9 rounded-xl justify-start text-xs px-2.5 min-w-0"
                       )}
                     >
-                      <Settings className="w-3.5 h-3.5 mr-1.5" />
-                      Settings
+                      <Settings className="w-3.5 h-3.5 mr-1.5 shrink-0" />
+                      <span className="truncate">Settings</span>
                     </Link>
                   </div>
 
@@ -445,11 +456,11 @@ export function MobileNav({ user }: MobileNavProps) {
                       onClick={closeSheet}
                       className={cn(
                         buttonVariants({ variant: "ghost", size: "sm" }),
-                        "rounded-xl justify-start text-xs"
+                        "h-9 rounded-xl justify-start text-xs px-2.5 min-w-0"
                       )}
                     >
-                      <KeyRound className="w-3.5 h-3.5 mr-1.5" />
-                      Password
+                      <KeyRound className="w-3.5 h-3.5 mr-1.5 shrink-0" />
+                      <span className="truncate">Password</span>
                     </Link>
                     <button
                       type="button"
@@ -459,11 +470,11 @@ export function MobileNav({ user }: MobileNavProps) {
                       }}
                       className={cn(
                         buttonVariants({ variant: "ghost", size: "sm" }),
-                        "rounded-xl justify-start text-xs cursor-pointer"
+                        "h-9 rounded-xl justify-start text-xs px-2.5 min-w-0 cursor-pointer"
                       )}
                     >
-                      <HelpCircle className="w-3.5 h-3.5 mr-1.5" />
-                      Forgot?
+                      <HelpCircle className="w-3.5 h-3.5 mr-1.5 shrink-0" />
+                      <span className="truncate">Forgot?</span>
                     </button>
                   </div>
 
@@ -473,11 +484,11 @@ export function MobileNav({ user }: MobileNavProps) {
                       onClick={closeSheet}
                       className={cn(
                         buttonVariants({ variant: "outline", size: "sm" }),
-                        "w-full rounded-xl justify-start text-xs border-amber-200 dark:border-amber-900/40 text-amber-700 dark:text-amber-400"
+                        "w-full h-9 rounded-xl justify-start text-xs border-amber-200 dark:border-amber-900/40 text-amber-700 dark:text-amber-400"
                       )}
                     >
-                      <Shield className="w-3.5 h-3.5 mr-1.5" />
-                      Admin Control Panel
+                      <Shield className="w-3.5 h-3.5 mr-1.5 shrink-0" />
+                      <span className="truncate">Admin Control Panel</span>
                     </Link>
                   )}
 
@@ -486,9 +497,9 @@ export function MobileNav({ user }: MobileNavProps) {
                     size="sm"
                     onClick={handleLogout}
                     disabled={logout.isPending}
-                    className="w-full rounded-xl justify-start text-xs text-red-600 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950/40 py-4"
+                    className="w-full h-9 rounded-xl justify-start text-xs text-red-600 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950/40"
                   >
-                    <LogOut className="w-3.5 h-3.5 mr-1.5" />
+                    <LogOut className="w-3.5 h-3.5 mr-1.5 shrink-0" />
                     {logout.isPending ? "Logging out..." : "Log out"}
                   </Button>
                 </div>
@@ -499,7 +510,7 @@ export function MobileNav({ user }: MobileNavProps) {
                     onClick={closeSheet}
                     className={cn(
                       buttonVariants({ variant: "outline" }),
-                      "w-full rounded-xl py-5 text-xs font-semibold"
+                      "w-full h-10 rounded-xl text-xs font-semibold whitespace-nowrap"
                     )}
                   >
                     Log In
@@ -509,7 +520,7 @@ export function MobileNav({ user }: MobileNavProps) {
                     onClick={closeSheet}
                     className={cn(
                       buttonVariants({ variant: "default" }),
-                      "w-full rounded-xl py-5 text-xs font-semibold"
+                      "w-full h-10 rounded-xl text-xs font-semibold whitespace-nowrap"
                     )}
                   >
                     Sign Up
@@ -539,7 +550,7 @@ export function MobileNav({ user }: MobileNavProps) {
                 <span>Download APK</span>
               </a>
             </div>
-          </ScrollArea>
+          </div>
         </SheetContent>
       </Sheet>
     </div>
