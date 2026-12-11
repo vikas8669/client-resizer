@@ -355,11 +355,16 @@ export default function DashboardPage() {
             <p className="text-xl font-bold text-zinc-900 dark:text-white">
               {resumeCredits} {resumeCredits === 1 ? 'Credit' : 'Credits'}
             </p>
-            <div className="mt-2 flex items-center justify-between text-xs text-zinc-500">
-              <span className="truncate">{resumeCredits > 0 ? 'Ready to download' : 'Pay-per-download'}</span>
+            <div className="mt-2 flex items-center justify-between gap-2 text-xs text-zinc-500">
+              <button
+                onClick={() => router.push('/purchase-history')}
+                className="text-purple-600 dark:text-purple-400 font-semibold hover:underline truncate cursor-pointer"
+              >
+                Purchase History
+              </button>
               <button
                 onClick={() => router.push('/resume-builder')}
-                className="text-orange-600 dark:text-orange-400 font-bold hover:underline shrink-0 ml-1 cursor-pointer"
+                className="text-orange-600 dark:text-orange-400 font-bold hover:underline shrink-0 cursor-pointer"
               >
                 Builder &rarr;
               </button>

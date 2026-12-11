@@ -131,14 +131,14 @@ export const NAVIGATION_CONFIG: NavCategory[] = [
   {
     id: "solutions-company",
     title: "Solutions",
-    description: "Community improvements, customer reviews, and pricing plans",
+    description: "Privacy & refund policy, customer reviews, and pricing plans",
     icon: Sparkles,
     items: [
       {
-        title: "Solutions & Updates",
-        href: "/solutions",
-        description: "Community-driven improvements and resolved user suggestions",
-        icon: Sparkles,
+        title: "Privacy Policy",
+        href: "/privacy-policy",
+        description: "User data privacy, 24h file retention, and Razorpay refund policy",
+        icon: ShieldCheck,
       },
       {
         title: "Customer Wall of Love",
@@ -167,6 +167,10 @@ export const PROFILE_NAV_ITEMS: ProfileNavItem[] = [
   {
     title: "Dashboard",
     href: "/dashboard",
+  },
+  {
+    title: "Purchase History",
+    href: "/purchase-history",
   },
   {
     title: "Account Settings",

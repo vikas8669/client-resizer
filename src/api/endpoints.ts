@@ -41,8 +41,13 @@ export const ENDPOINTS = {
   RESUME_BY_ID: (id: string) => `/api/resumes/${id}`,
   RESUME_PAYMENT_STATUS: '/api/resumes/payment/status',
   RESUME_PAYMENT_ORDER: '/api/resumes/payment/order',
+  RESUME_PAYMENT_ORDER_STATUS: (orderId: string) => `/api/resumes/payment/order/${orderId}/status`,
   RESUME_PAYMENT_VERIFY: '/api/resumes/payment/verify',
+  RESUME_PAYMENT_TRACKING: '/api/resumes/payment/tracking',
   RESUME_CONSUME_CREDIT: '/api/resumes/consume-credit',
+  RESUME_DOWNLOAD_PDF_CACHE: (downloadId: string) => `/api/resumes/downloads/${downloadId}/pdf`,
+  RESUME_DOWNLOAD_FAIL: (downloadId: string) => `/api/resumes/downloads/${downloadId}/fail`,
+  RESUME_DOWNLOAD_FILE: (downloadId: string) => `/api/resumes/downloads/${downloadId}/file`,
   RESUME_ADMIN_SETTINGS: '/api/resumes/admin/settings',
 };
 

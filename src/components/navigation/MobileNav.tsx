@@ -16,6 +16,7 @@ import {
   Shield,
   ExternalLink,
   Download,
+  Receipt,
 } from "lucide-react";
 
 import {
@@ -449,6 +450,18 @@ export function MobileNav({ user }: MobileNavProps) {
                       <span className="truncate">Settings</span>
                     </Link>
                   </div>
+
+                  <Link
+                    href="/purchase-history"
+                    onClick={closeSheet}
+                    className={cn(
+                      buttonVariants({ variant: "outline", size: "sm" }),
+                      "w-full h-9 rounded-xl justify-start text-xs px-2.5"
+                    )}
+                  >
+                    <Receipt className="w-3.5 h-3.5 mr-1.5 shrink-0" />
+                    <span className="truncate">Purchase History &amp; Downloads</span>
+                  </Link>
 
                   <div className="grid grid-cols-2 gap-2">
                     <Link

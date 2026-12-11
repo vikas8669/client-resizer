@@ -1835,8 +1835,8 @@ const LatexTinyBulletList: React.FC<{ items: string[] }> = ({ items }) => {
   );
 };
 
-const LatexExactSectionHeader: React.FC<{ title: string }> = ({ title }) => (
-  <div style={{ marginBottom: "6px", width: "100%", display: "block" }}>
+const LatexExactSectionHeader = ({ title, style }: { title: string; style?: React.CSSProperties }) => (
+  <div style={{ marginBottom: "6px", width: "100%", display: "block", ...style }}>
     <div
       style={{
         fontSize: "13px",
@@ -1845,8 +1845,8 @@ const LatexExactSectionHeader: React.FC<{ title: string }> = ({ title }) => (
         textTransform: "uppercase",
         letterSpacing: "0.04em",
         color: "#000000",
-        lineHeight: "1.2",
-        paddingBottom: "3px",
+        lineHeight: "1.4",
+        paddingBottom: "6px",
       }}
     >
       {title}
@@ -1865,10 +1865,21 @@ const LatexExactSectionHeader: React.FC<{ title: string }> = ({ title }) => (
 
 const getLinkIcon = (label: string, url: string) => {
   const lower = `${label} ${url}`.toLowerCase();
-  if (lower.includes("github")) return <Github size={11} style={{ display: "inline", flexShrink: 0 }} />;
-  if (lower.includes("linkedin")) return <Linkedin size={11} style={{ display: "inline", flexShrink: 0 }} />;
-  return <Globe size={11} style={{ display: "inline", flexShrink: 0 }} />;
+
+  const iconStyle: React.CSSProperties = {
+    display: "block",
+    width: "19px",
+    height: "19px",
+    position: "relative",
+    top:"4px"
+  };
+
+  if (lower.includes("github")) return <Github size={13} style={iconStyle} />;
+  if (lower.includes("linkedin")) return <Linkedin size={13} style={iconStyle} />;
+
+  return "" ;
 };
+
 
 export const LatexDeveloperTemplate: React.FC<{ data: IResumeData }> = ({ data }) => {
   const {
@@ -1893,7 +1904,7 @@ export const LatexDeveloperTemplate: React.FC<{ data: IResumeData }> = ({ data }
       case "summary":
         return visibility.showObjective !== false && objective ? (
           <div style={{ marginBottom: "11px" }}>
-            <LatexExactSectionHeader title="SUMMARY" />
+            <LatexExactSectionHeader title="SUMMARY" style={{marginBottom:"8pxpx"}} />
             <p
               style={{
                 margin: 0,
@@ -1911,7 +1922,7 @@ export const LatexDeveloperTemplate: React.FC<{ data: IResumeData }> = ({ data }
       case "education":
         return visibility.showEducation !== false && education.length > 0 ? (
           <div style={{ marginBottom: "11px" }}>
-            <LatexExactSectionHeader title="EDUCATION" />
+            <LatexExactSectionHeader title="EDUCATION" style={{marginBottom:"8pxpx"}} />
             <div style={{ display: "flex", flexDirection: "column", gap: "5px" }}>
               {education.map((edu, idx) => (
                 <div key={idx}>
@@ -1958,7 +1969,7 @@ export const LatexDeveloperTemplate: React.FC<{ data: IResumeData }> = ({ data }
       case "projects":
         return visibility.showProjects !== false && projects.length > 0 ? (
           <div style={{ marginBottom: "11px" }}>
-            <LatexExactSectionHeader title="PROJECTS" />
+            <LatexExactSectionHeader title="PROJECTS" style={{marginBottom:"8pxpx"}} />
             <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
               {projects.map((proj) => (
                 <div key={proj.id}>
@@ -1980,7 +1991,7 @@ export const LatexDeveloperTemplate: React.FC<{ data: IResumeData }> = ({ data }
                             fontWeight: "bold",
                             fontSize: "12.5px",
                             color: "#000000",
-                            textDecoration: "underline",
+                            // textDecoration: "underline",
                             display: "inline-flex",
                             alignItems: "center",
                             gap: "4px",
@@ -2004,7 +2015,7 @@ export const LatexDeveloperTemplate: React.FC<{ data: IResumeData }> = ({ data }
                       {proj.techStack && (
                         <>
                           <span style={{ fontSize: "12px", color: "#000000" }}>|</span>
-                          <span style={{ fontSize: "12px", color: "#000000", textDecoration: "underline" }}>
+                          <span style={{ fontSize: "12px", color: "#000000",  }}>
                             {renderFormattedText(proj.techStack)}
                           </span>
                         </>
@@ -2027,7 +2038,7 @@ export const LatexDeveloperTemplate: React.FC<{ data: IResumeData }> = ({ data }
       case "experience":
         return visibility.showExperience !== false && experience.length > 0 ? (
           <div style={{ marginBottom: "11px" }}>
-            <LatexExactSectionHeader title="EXPERIENCE" />
+            <LatexExactSectionHeader title="EXPERIENCE" style={{marginBottom:"8px", gap:"3px"}} />
             <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
               {experience.map((exp, idx) => {
                 const points = getExperiencePoints(exp);
@@ -2076,7 +2087,7 @@ export const LatexDeveloperTemplate: React.FC<{ data: IResumeData }> = ({ data }
       case "skills":
         return visibility.showSkills !== false && (skillGroups.length > 0 || skills.length > 0) ? (
           <div style={{ marginBottom: "11px" }}>
-            <LatexExactSectionHeader title="TECHNICAL SKILLS" />
+            <LatexExactSectionHeader title="TECHNICAL SKILLS" style={{marginBottom:"8px"}} />
             <div style={{ paddingLeft: "14px", display: "flex", flexDirection: "column", gap: "2px" }}>
               {skillGroups.length > 0 ? (
                 skillGroups.map((sg) => (
@@ -2098,7 +2109,7 @@ export const LatexDeveloperTemplate: React.FC<{ data: IResumeData }> = ({ data }
       case "certifications":
         return visibility.showCertifications !== false && certifications.length > 0 ? (
           <div style={{ marginBottom: "11px" }}>
-            <LatexExactSectionHeader title="CERTIFICATIONS" />
+            <LatexExactSectionHeader title="CERTIFICATIONS" style={{marginBottom:"8px"}} />
             <LatexTinyBulletList
               items={certifications.map(
                 (c) => `**${c.name}**${c.issuer ? ` – ${c.issuer}` : ""}${c.date ? ` (${c.date})` : ""}`
@@ -2110,7 +2121,7 @@ export const LatexDeveloperTemplate: React.FC<{ data: IResumeData }> = ({ data }
       case "achievements":
         return visibility.showAchievements !== false && achievements.length > 0 ? (
           <div style={{ marginBottom: "11px" }}>
-            <LatexExactSectionHeader title="ACHIEVEMENTS & HONORS" />
+            <LatexExactSectionHeader title="ACHIEVEMENTS & HONORS" style={{marginBottom:"8px"}} />
             <LatexTinyBulletList items={achievements.map((a) => a.text)} />
           </div>
         ) : null;
@@ -2118,7 +2129,7 @@ export const LatexDeveloperTemplate: React.FC<{ data: IResumeData }> = ({ data }
       case "volunteer":
         return visibility.showVolunteer !== false && volunteer.length > 0 ? (
           <div style={{ marginBottom: "11px" }}>
-            <LatexExactSectionHeader title="INTERESTS & INVOLVEMENT" />
+            <LatexExactSectionHeader title="INTERESTS & INVOLVEMENT" style={{marginBottom:"8px"}} />
             <LatexTinyBulletList
               items={volunteer.map(
                 (v) =>
@@ -2199,7 +2210,8 @@ export const LatexDeveloperTemplate: React.FC<{ data: IResumeData }> = ({ data }
                 gap: "3px",
               }}
             >
-              <Phone size={10} style={{ display: "inline", flexShrink: 0 }} />
+              <Phone size={10} style={{ display: "inline", flexShrink: 0, position: "relative",
+    top:"4px", height:"19px" }} />
               <span style={{ textDecoration: "underline" }}>{personalInfo.phone}</span>
             </a>
           )}
@@ -2215,29 +2227,47 @@ export const LatexDeveloperTemplate: React.FC<{ data: IResumeData }> = ({ data }
                 gap: "3px",
               }}
             >
-              <Mail size={10} style={{ display: "inline", flexShrink: 0 }} />
+              <Mail size={10} style={{ display: "inline", flexShrink: 0, position: "relative",
+    top:"4px", height:"19px" }} />
               <span style={{ textDecoration: "underline" }}>{personalInfo.email}</span>
             </a>
           )}
 
-          {links.map((link) => (
-            <a
-              key={link.id}
-              href={link.url}
-              target="_blank"
-              rel="noreferrer"
-              style={{
-                color: "#130810",
-                textDecoration: "none",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "3px",
-              }}
-            >
-              {getLinkIcon(link.label, link.url)}
-              <span style={{ textDecoration: "underline" }}>{link.label || link.url}</span>
-            </a>
-          ))}
+{links.map((link) => (
+  <a
+    key={link.id}
+    href={link.url}
+    target="_blank"
+    rel="noreferrer"
+    style={{
+      color: "#130810",
+      textDecoration: "none",
+      display: "inline-flex",
+      alignItems: "center",
+      gap: "3px",
+      lineHeight: "1.3",
+    }}
+  >
+    <span
+      style={{
+        width: "11px",
+        height: "11px",
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        flexShrink: 0,
+      }}
+    >
+      {getLinkIcon(link.label, link.url)}
+    </span>
+    
+    <span style={{ textDecoration: "underline" }}>
+      {link.label || link.url}
+    </span>
+
+    
+  </a>
+))}
         </div>
       </div>
 

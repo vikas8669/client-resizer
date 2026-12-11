@@ -73,8 +73,21 @@ export function Footer() {
                 Company
               </h3>
               <ul className="space-y-2 text-sm">
-                <li>Contact</li>
-                <li>Upwork</li>
+                <li>
+                  <Link href="/privacy-policy" className="hover:text-blue-500 transition ease-in hover:underline">
+                    Privacy &amp; Refund Policy
+                  </Link>
+                </li>
+                <li>
+                  <Link href="/purchase-history" className="hover:text-blue-500 transition ease-in hover:underline">
+                    Purchase History
+                  </Link>
+                </li>
+                <li>
+                  <Link href="/pricing" className="hover:text-blue-500 transition ease-in hover:underline">
+                    Pricing
+                  </Link>
+                </li>
               </ul>
             </div>
 

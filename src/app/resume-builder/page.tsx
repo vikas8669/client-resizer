@@ -63,6 +63,7 @@ export default function ResumeBuilderPage() {
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error" | "conflict">("saved");
   const [mobileView, setMobileView] = useState<"edit" | "preview">("edit");
   const [paperHeight, setPaperHeight] = useState<number>(1123);
+  const [failedDownloadId, setFailedDownloadId] = useState<string | null>(null);
 
   const lastSavedDataRef = useRef<string>("");
   const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
@@ -72,6 +73,7 @@ export default function ResumeBuilderPage() {
 
   const {
     credits,
+    activePackId,
     isLoggedIn,
     isAdmin,
     isFreeAdmin,
@@ -357,11 +359,39 @@ export default function ResumeBuilderPage() {
     toast.success(`${meta.label} ${!current ? "visible" : "hidden"}`);
   };
 
-  // 100% Client-Side PDF Generation (No backend API, no Cloudinary!)
-  const handleDownloadPdf = async () => {
+  // 100% Client-Side PDF Generation + 24h Server Recovery Cache
+  const handleDownloadPdf = async (downloadId?: string) => {
     const paperElem = document.getElementById("resume-paper");
+    const fileName = `${(resumeData.personalInfo.name || "Resume").replace(/\s+/g, "_")}.pdf`;
+
     if (!paperElem) {
-      toast.error("Resume preview element not found");
+      if (downloadId) {
+        try {
+          setIsDownloading(true);
+          const fallbackRes = await apiClient.get(ENDPOINTS.RESUME_DOWNLOAD_FILE(downloadId), {
+            responseType: "blob",
+          });
+          const url = URL.createObjectURL(new Blob([fallbackRes.data], { type: "application/pdf" }));
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = fileName;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          URL.revokeObjectURL(url);
+          toast.success("PDF recovered and downloaded!");
+          return;
+        } catch (fallbackErr: any) {
+          await apiClient
+            .post(ENDPOINTS.RESUME_DOWNLOAD_FAIL(downloadId), {
+              message: fallbackErr?.message || "Preview element unavailable",
+            })
+            .catch(() => {});
+        } finally {
+          setIsDownloading(false);
+        }
+      }
+      toast.error("Resume preview element not found. Switch to PDF view or retry from Purchase History.");
       return;
     }
 
@@ -531,10 +561,37 @@ export default function ResumeBuilderPage() {
 
       const fileName = `${(resumeData.personalInfo.name || "Resume").replace(/\s+/g, "_")}.pdf`;
       pdf.save(fileName);
+      setFailedDownloadId(null);
       toast.success("PDF downloaded successfully!");
-    } catch (err) {
+
+      // Cache generated PDF temporarily on backend for 24h recovery & Purchase History
+      if (downloadId) {
+        try {
+          const pdfDataUri = pdf.output("datauristring");
+          await apiClient.post(
+            ENDPOINTS.RESUME_DOWNLOAD_PDF_CACHE(downloadId),
+            { pdfBase64: pdfDataUri },
+            { timeout: 10000 }
+          );
+        } catch (cacheErr) {
+          console.warn("Could not cache temporary PDF:", cacheErr);
+        }
+      }
+    } catch (err: any) {
       console.error("PDF generation failed:", err);
-      toast.error("Failed to generate PDF. You can also use the browser print option.");
+      if (downloadId) {
+        setFailedDownloadId(downloadId);
+        await apiClient
+          .post(ENDPOINTS.RESUME_DOWNLOAD_FAIL(downloadId), {
+            message: err?.message || "Client PDF generation failed",
+          })
+          .catch(() => {});
+        toast.error(
+          "PDF generation failed, but your payment/credit is safe! Use Retry or Recover PDF without extra payment."
+        );
+      } else {
+        toast.error("Failed to generate PDF. You can also use the browser print option.");
+      }
     } finally {
       if (sandbox && sandbox.parentNode) {
         sandbox.parentNode.removeChild(sandbox);
@@ -545,31 +602,71 @@ export default function ResumeBuilderPage() {
 
   // Secure Pay-Per-Download Credit Check & PDF Generation
   const handleDownloadClick = async () => {
+    if (isDownloading) return;
     if (!isLoggedIn) {
       setIsAuthModalOpen(true);
       return;
     }
 
+    // Flush-save any pending local edits before verifying download credits so server snapshot matches 100%
+    if (saveTimeoutRef.current) {
+      clearTimeout(saveTimeoutRef.current);
+      saveTimeoutRef.current = null;
+    }
+
     let currentId = resumeData._id;
-    if (!currentId) {
+    const payload = {
+      title: resumeData.title || `${resumeData.personalInfo.name || "My"}'s Resume`,
+      headerTitle: resumeData.headerTitle,
+      jobTitle: resumeData.jobTitle,
+      templateId: resumeData.templateId,
+      templateVersion: resumeData.templateVersion || "1.0.0",
+      personalInfo: resumeData.personalInfo,
+      visibility: resumeData.visibility,
+      sectionOrder: resumeData.sectionOrder,
+      objective: resumeData.objective,
+      skills: resumeData.skills,
+      skillGroups: resumeData.skillGroups,
+      experience: resumeData.experience,
+      projects: resumeData.projects,
+      education: resumeData.education,
+      certifications: resumeData.certifications,
+      achievements: resumeData.achievements,
+      volunteer: resumeData.volunteer,
+      customSections: resumeData.customSections,
+    };
+
+    if (!currentId || currentId.startsWith("draft_")) {
       try {
-        const saveRes = await apiClient.post(ENDPOINTS.RESUMES, {
-          title: resumeData.title || `${resumeData.personalInfo.name || "My"}'s Resume`,
-          templateId: resumeData.templateId,
-          personalInfo: resumeData.personalInfo,
-          visibility: resumeData.visibility,
-          objective: resumeData.objective,
-          education: resumeData.education,
-          experience: resumeData.experience,
-          customSections: resumeData.customSections,
-          skills: resumeData.skills,
-        });
+        const saveRes = await apiClient.post(ENDPOINTS.RESUMES, payload);
         if (saveRes.data?.data?._id) {
           currentId = saveRes.data.data._id;
-          setResumeData((prev) => ({ ...prev, _id: currentId }));
+          const savedDoc = {
+            ...resumeData,
+            _id: currentId,
+            revision: saveRes.data.data.revision || 1,
+          };
+          setResumeData(savedDoc);
+          lastSavedDataRef.current = JSON.stringify(savedDoc);
+          setSaveStatus("saved");
         }
       } catch (e) {
         currentId = `draft_${(resumeData.personalInfo.name || "resume").toLowerCase().replace(/\s+/g, "_")}`;
+      }
+    } else if (JSON.stringify(resumeData) !== lastSavedDataRef.current) {
+      try {
+        const updateRes = await apiClient.put(`${ENDPOINTS.RESUMES}/${currentId}`, {
+          ...payload,
+          clientRevision: resumeData.revision,
+        });
+        if (updateRes.data?.data?.revision) {
+          const updatedDoc = { ...resumeData, revision: updateRes.data.data.revision };
+          setResumeData(updatedDoc);
+          lastSavedDataRef.current = JSON.stringify(updatedDoc);
+          setSaveStatus("saved");
+        }
+      } catch (e) {
+        // Proceed with snapshot payload even if autosave hit conflict/offline
       }
     }
 
@@ -577,7 +674,7 @@ export default function ResumeBuilderPage() {
       currentId = `draft_${Date.now()}`;
     }
 
-    await requestDownloadWithCredit(currentId, handleDownloadPdf);
+    await requestDownloadWithCredit(currentId, handleDownloadPdf, resumeData);
   };
 
   // Download .tex (LaTeX markup)
@@ -878,25 +975,35 @@ export default function ResumeBuilderPage() {
 
             {/* Download Credits / Admin Pill */}
             {isLoggedIn ? (
-              isAdmin ? (
+              <>
                 <Link
-                  href="/admin?tab=pricing"
-                  className="h-9 px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-xs font-bold flex items-center gap-1.5 transition-colors border border-amber-400/40 shadow-xs"
-                  title="Admin role: Free unlimited downloads · Click to manage pricing"
+                  href="/purchase-history"
+                  className="h-9 px-2.5 rounded-lg bg-indigo-700/80 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1 transition-colors"
+                  title="Purchase History & 24h PDF Recovery"
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
-                  <span>Admin · Free Downloads</span>
+                  <FileText className="w-3.5 h-3.5 text-indigo-200" />
+                  <span>Purchases</span>
                 </Link>
-              ) : (
-                <button
-                  onClick={() => setIsPaymentModalOpen(true)}
-                  className="h-9 px-3 rounded-lg bg-indigo-800/80 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer border border-indigo-400/25 shadow-xs"
-                  title="View download credits or buy more"
-                >
-                  <Zap className="w-3.5 h-3.5 text-amber-300 fill-amber-300" />
-                  <span>{credits} {credits === 1 ? "Credit" : "Credits"}</span>
-                </button>
-              )
+                {isAdmin ? (
+                  <Link
+                    href="/admin?tab=pricing"
+                    className="h-9 px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-xs font-bold flex items-center gap-1.5 transition-colors border border-amber-400/40 shadow-xs"
+                    title="Admin role: Free unlimited downloads · Click to manage pricing"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
+                    <span>Admin · Free Downloads</span>
+                  </Link>
+                ) : (
+                  <button
+                    onClick={() => setIsPaymentModalOpen(true)}
+                    className="h-9 px-3 rounded-lg bg-indigo-800/80 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer border border-indigo-400/25 shadow-xs"
+                    title="View download credits or buy more"
+                  >
+                    <Zap className="w-3.5 h-3.5 text-amber-300 fill-amber-300" />
+                    <span>{credits} {credits === 1 ? "Credit" : "Credits"}</span>
+                  </button>
+                )}
+              </>
             ) : null}
 
             {/* Primary Download PDF */}
@@ -1203,6 +1310,17 @@ export default function ResumeBuilderPage() {
             <FileCode className="w-3.5 h-3.5 text-amber-300" />
             <span>.tex</span>
           </button>
+
+          {isLoggedIn && (
+            <Link
+              href="/purchase-history"
+              className="h-8 px-2.5 rounded-lg bg-indigo-700/80 hover:bg-indigo-700 text-[11px] font-semibold flex items-center gap-1 transition-colors"
+              title="Purchase History & 24h PDF Recovery"
+            >
+              <FileText className="w-3.5 h-3.5 text-indigo-200" />
+              <span className="hidden sm:inline">Purchases</span>
+            </Link>
+          )}
         </div>
       </div>
 
@@ -1308,6 +1426,51 @@ export default function ResumeBuilderPage() {
               </button>
             </div>
           </div>
+
+          {failedDownloadId && (
+            <div className="bg-amber-950/80 border-b border-amber-700/60 px-3 py-2 flex items-center justify-between gap-2 text-xs text-amber-100 shrink-0 flex-wrap">
+              <span>PDF generation interrupted — your payment is safe (0 extra charges).</span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={isDownloading}
+                  onClick={() => handleDownloadPdf(failedDownloadId)}
+                  className="px-2.5 py-1 rounded bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold text-[11px] cursor-pointer"
+                >
+                  Retry PDF
+                </button>
+                <button
+                  type="button"
+                  disabled={isDownloading}
+                  onClick={async () => {
+                    try {
+                      setIsDownloading(true);
+                      const res = await apiClient.get(ENDPOINTS.RESUME_DOWNLOAD_FILE(failedDownloadId), {
+                        responseType: "blob",
+                      });
+                      const url = URL.createObjectURL(new Blob([res.data], { type: "application/pdf" }));
+                      const link = document.createElement("a");
+                      link.href = url;
+                      link.download = `${(resumeData.personalInfo.name || "Resume").replace(/\s+/g, "_")}.pdf`;
+                      document.body.appendChild(link);
+                      link.click();
+                      document.body.removeChild(link);
+                      URL.revokeObjectURL(url);
+                      setFailedDownloadId(null);
+                      toast.success("PDF recovered and downloaded!");
+                    } catch {
+                      toast.error("Server recovery failed. Please try from Purchase History.");
+                    } finally {
+                      setIsDownloading(false);
+                    }
+                  }}
+                  className="px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-white font-semibold text-[11px] border border-amber-500/40 cursor-pointer"
+                >
+                  Recover from Server
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Paper View Container */}
           <div
@@ -1456,6 +1619,7 @@ export default function ResumeBuilderPage() {
         onClose={() => setIsPaymentModalOpen(false)}
         plans={plans}
         currentCredits={credits}
+        activePackId={activePackId}
         onSelectPack={purchasePack}
         isProcessing={isPaying}
       />

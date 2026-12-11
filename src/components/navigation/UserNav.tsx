@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { UserCircle2, LogOut, LayoutDashboard, Settings, KeyRound, HelpCircle, Shield } from "lucide-react";
+import { UserCircle2, LogOut, LayoutDashboard, Settings, KeyRound, HelpCircle, Shield, Receipt } from "lucide-react";
 
 import {
   DropdownMenu,
@@ -95,6 +95,14 @@ export function UserNav({ user }: UserNavProps) {
           >
             <LayoutDashboard className="h-4 w-4 text-zinc-500" />
             <span className="text-sm font-medium">Dashboard</span>
+          </DropdownMenuItem>
+
+          <DropdownMenuItem
+            render={<Link href="/purchase-history" />}
+            className="w-full p-2.5 rounded-xl cursor-pointer flex items-center gap-2.5 hover:bg-zinc-100 dark:hover:bg-white/10"
+          >
+            <Receipt className="h-4 w-4 text-zinc-500" />
+            <span className="text-sm font-medium">Purchase History</span>
           </DropdownMenuItem>
 
           <DropdownMenuItem

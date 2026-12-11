@@ -20,13 +20,30 @@ export interface ResumePackItem {
   description: string;
 }
 
+export interface ResumeDownloadRecord {
+  _id?: string;
+  resumeId: string;
+  resumeTitle?: string;
+  templateId: string;
+  contentHash: string;
+  creditsUsed: number;
+  downloadCount: number;
+  firstDownloadedAt: string;
+  lastDownloadedAt: string;
+  unlockedVia?: string;
+}
+
 export interface ResumePaymentStatusResponse {
   success: boolean;
   credits: number;
+  activePackId?: string | null;
   isAdmin?: boolean;
   isFreeAdmin?: boolean;
   unlockedResumeIds: string[];
   isCurrentResumeUnlocked?: boolean;
+  totalDownloads?: number;
+  uniqueVersionsDownloaded?: number;
+  recentDownloads?: ResumeDownloadRecord[];
   plans: ResumePackItem[];
   keyId?: string;
 }
@@ -38,8 +55,14 @@ export function useResumePayment(currentResumeId?: string) {
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
 
-  // Store a pending callback to execute automatically after successful purchase
-  const pendingDownloadCallbackRef = useRef<(() => void) | null>(null);
+  // Store pending download details so payment verification can unlock & auto-download atomically
+  const pendingDownloadRef = useRef<{
+    resumeId: string;
+    templateId?: string;
+    resumeSnapshot?: any;
+    executeDownload: (downloadId?: string) => void | Promise<void>;
+  } | null>(null);
+  const pendingDownloadCallbackRef = useRef<(() => Promise<void> | void) | null>(null);
 
   // Sync user state with localStorage & custom events
   useEffect(() => {
@@ -67,12 +90,12 @@ export function useResumePayment(currentResumeId?: string) {
               id: '1_download',
               name: '1 Download',
               credits: 1,
-              priceRupees: 9,
-              pricePaise: 900,
-              perDownloadRupees: 9,
-              tag: 'Best for students and freshers',
+              priceRupees: 13,
+              pricePaise: 1300,
+              perDownloadRupees: 13,
+              tag: '₹13 per download · Starter',
               badge: 'Starter',
-              description: 'Ideal for urgent single job applications',
+              description: '1 resume & template download (re-download same unchanged PDF free)',
             },
             {
               id: '5_downloads',
@@ -112,7 +135,10 @@ export function useResumePayment(currentResumeId?: string) {
   const isAdmin = currentUser?.role === 'admin' || paymentStatus?.isAdmin || false;
   const isFreeAdmin = isAdmin && paymentStatus?.isFreeAdmin !== false;
   const credits = paymentStatus?.credits ?? 0;
+  const activePackId = credits > 0 ? paymentStatus?.activePackId || null : null;
   const plans = paymentStatus?.plans || [];
+  const totalDownloads = paymentStatus?.totalDownloads ?? 0;
+  const recentDownloads = paymentStatus?.recentDownloads || [];
   const isUnlocked = isFreeAdmin
     ? true
     : currentResumeId
@@ -131,14 +157,25 @@ export function useResumePayment(currentResumeId?: string) {
         return;
       }
 
+      // Guard client-side against repurchasing the same plan while credits are still available
+      if (credits > 0 && activePackId === packId) {
+        toast.info(
+          `You already have ${credits} unused credit${credits === 1 ? '' : 's'} on this plan. Use your available credits first.`
+        );
+        return;
+      }
+
       let checkoutOpened = false;
+      let createdOrderId = '';
+      let paymentHandledByVerify = false;
 
       try {
         setIsPaying(true);
 
-        // 1. Create order on backend
+        // 1. Create (or reuse) order on backend
         const orderRes = await apiClient.post(ENDPOINTS.RESUME_PAYMENT_ORDER, { packId });
         const { orderId, amount, currency, keyId, pack } = orderRes.data;
+        createdOrderId = orderId;
 
         if (!orderId || !keyId) {
           throw new Error('Failed to create Razorpay payment order from server');
@@ -160,10 +197,13 @@ export function useResumePayment(currentResumeId?: string) {
             color: '#4f46e5', // Indigo matching resume builder theme
           },
           handler: async (response) => {
+            paymentHandledByVerify = true;
             try {
               toast.loading('Verifying payment cryptographically on backend...', {
                 id: 'resume-pay-verify',
               });
+
+              const pending = pendingDownloadRef.current;
 
               const verifyRes = await apiClient.post(
                 ENDPOINTS.RESUME_PAYMENT_VERIFY,
@@ -171,26 +211,77 @@ export function useResumePayment(currentResumeId?: string) {
                   razorpayOrderId: response.razorpay_order_id,
                   razorpayPaymentId: response.razorpay_payment_id,
                   razorpaySignature: response.razorpay_signature,
+                  ...(pending
+                    ? {
+                        resumeId: pending.resumeId,
+                        templateId: pending.templateId,
+                        resumeSnapshot: pending.resumeSnapshot,
+                      }
+                    : {}),
                 },
                 { timeout: 15000 }
               );
 
               if (verifyRes.data?.success) {
+                const updatedCredits =
+                  typeof verifyRes.data.credits === 'number'
+                    ? verifyRes.data.credits
+                    : pack.credits;
+
+                setIsPaymentModalOpen(false);
+                queryClient.setQueryData<ResumePaymentStatusResponse | undefined>(
+                  ['resume-payment-status', currentUser?.email || 'guest', currentResumeId || 'none'],
+                  (prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          credits: updatedCredits,
+                          activePackId:
+                            updatedCredits > 0
+                              ? verifyRes.data.activePackId ?? pack.id
+                              : null,
+                        }
+                      : prev
+                );
+
+                // If backend already verified AND consumed 1 credit for the pending resume, download immediately!
+                if (verifyRes.data.downloadConsumed && pending) {
+                  const unlockedDownloadId = verifyRes.data.consumeResult?.downloadId;
+                  pendingDownloadRef.current = null;
+                  pendingDownloadCallbackRef.current = null;
+                  toast.success(
+                    `Payment verified! Downloading your PDF now (${updatedCredits} credit${
+                      updatedCredits === 1 ? '' : 's'
+                    } remaining).`,
+                    { id: 'resume-pay-verify' }
+                  );
+                  await queryClient.invalidateQueries({ queryKey: ['resume-payment-status'] });
+                  await refetchStatus();
+                  if (onCompleted) {
+                    await onCompleted();
+                  } else {
+                    await pending.executeDownload(unlockedDownloadId);
+                  }
+                  return;
+                }
+
                 toast.success(
-                  `Payment verified! Added ${pack.credits} download credit${pack.credits > 1 ? 's' : ''} to your account.`,
+                  `Payment verified! ${updatedCredits} download credit${
+                    updatedCredits === 1 ? '' : 's'
+                  } available.`,
                   { id: 'resume-pay-verify' }
                 );
 
-                setIsPaymentModalOpen(false);
                 await queryClient.invalidateQueries({ queryKey: ['resume-payment-status'] });
                 await refetchStatus();
 
                 if (onCompleted) {
-                  onCompleted();
+                  await onCompleted();
                 } else if (pendingDownloadCallbackRef.current) {
                   const cb = pendingDownloadCallbackRef.current;
                   pendingDownloadCallbackRef.current = null;
-                  cb();
+                  pendingDownloadRef.current = null;
+                  await cb();
                 }
               } else {
                 toast.error('Payment verification failed. Please contact support.', {
@@ -206,7 +297,36 @@ export function useResumePayment(currentResumeId?: string) {
             }
           },
           modal: {
-            ondismiss: () => {
+            ondismiss: async () => {
+              if (paymentHandledByVerify) {
+                return;
+              }
+              // Reconcile once with backend in case UPI/mobile payment settled just as modal closed
+              if (createdOrderId) {
+                try {
+                  const statusRes = await apiClient.get(
+                    ENDPOINTS.RESUME_PAYMENT_ORDER_STATUS(createdOrderId)
+                  );
+                  if (statusRes.data?.data?.status === 'paid') {
+                    toast.success('Payment confirmed! Credits added to your account.');
+                    setIsPaymentModalOpen(false);
+                    await queryClient.invalidateQueries({ queryKey: ['resume-payment-status'] });
+                    await refetchStatus();
+                    if (onCompleted) {
+                      await onCompleted();
+                    } else if (pendingDownloadCallbackRef.current) {
+                      const cb = pendingDownloadCallbackRef.current;
+                      pendingDownloadCallbackRef.current = null;
+                      pendingDownloadRef.current = null;
+                      await cb();
+                    }
+                    setIsPaying(false);
+                    return;
+                  }
+                } catch {
+                  // Ignore reconciliation probe errors on manual cancel
+                }
+              }
               toast.info('Checkout cancelled');
               setIsPaying(false);
             },
@@ -216,24 +336,42 @@ export function useResumePayment(currentResumeId?: string) {
         checkoutOpened = true;
       } catch (err: any) {
         console.error('Payment order creation error:', err);
-        toast.error(err?.response?.data?.message || err?.message || 'Could not initiate payment');
+        const errCode = err?.response?.data?.code;
+        if (err?.response?.status === 409 && errCode === 'ACTIVE_CREDITS_SAME_PLAN') {
+          toast.info(err.response.data.message);
+          await queryClient.invalidateQueries({ queryKey: ['resume-payment-status'] });
+          await refetchStatus();
+          if ((err.response.data.credits || 0) > 0 && pendingDownloadCallbackRef.current) {
+            setIsPaymentModalOpen(false);
+            const cb = pendingDownloadCallbackRef.current;
+            pendingDownloadCallbackRef.current = null;
+            pendingDownloadRef.current = null;
+            await cb();
+          }
+        } else {
+          toast.error(err?.response?.data?.message || err?.message || 'Could not initiate payment');
+        }
       } finally {
         if (!checkoutOpened) {
           setIsPaying(false);
         }
       }
     },
-    [isLoggedIn, isPaying, currentUser, queryClient, refetchStatus]
+    [isLoggedIn, isPaying, credits, activePackId, currentUser, currentResumeId, queryClient, refetchStatus]
   );
 
   /**
    * Check entitlement or consume a credit before triggering PDF generation.
-   * If already unlocked: allows download immediately without credit deduction.
-   * If not unlocked but credits > 0: consumes 1 credit and allows download.
-   * If not unlocked and credits = 0: prompts payment modal and auto-resumes after payment.
+   * Re-downloading the exact unchanged resume & template is free (0 credits).
+   * Editing content or switching template uses 1 credit.
+   * If credits = 0: prompts payment modal and auto-resumes after payment.
    */
   const requestDownloadWithCredit = useCallback(
-    async (resumeId: string, executeDownload: () => void | Promise<void>) => {
+    async (
+      resumeId: string,
+      executeDownload: (downloadId?: string) => void | Promise<void>,
+      resumeSnapshot?: any
+    ) => {
       if (!isLoggedIn) {
         setIsAuthModalOpen(true);
         return;
@@ -242,36 +380,73 @@ export function useResumePayment(currentResumeId?: string) {
       // Admins get immediate free unlimited download
       if (isFreeAdmin) {
         toast.info('Admin access: Free unlimited download enabled');
-        await executeDownload();
+        try {
+          const adminRes = await apiClient.post(ENDPOINTS.RESUME_CONSUME_CREDIT, {
+            resumeId,
+            templateId: resumeSnapshot?.templateId,
+            resumeSnapshot,
+          });
+          await executeDownload(adminRes.data?.downloadId);
+        } catch {
+          await executeDownload();
+        }
         return;
       }
 
+      const payload = {
+        resumeId,
+        templateId: resumeSnapshot?.templateId,
+        resumeSnapshot,
+      };
+
       try {
-        const res = await apiClient.post(ENDPOINTS.RESUME_CONSUME_CREDIT, { resumeId });
+        const res = await apiClient.post(ENDPOINTS.RESUME_CONSUME_CREDIT, payload);
         if (res.data?.success) {
+          pendingDownloadRef.current = null;
+          pendingDownloadCallbackRef.current = null;
           if (res.data.isAdmin) {
             toast.info('Admin access: Downloaded free of charge.');
           } else if (res.data.alreadyUnlocked) {
-            toast.info('Resume previously unlocked. Downloading without deducting credits.');
+            toast.info(
+              res.data.isRetry
+                ? 'Retrying unlocked download without extra payment...'
+                : 'Exact same resume & template already unlocked. Re-downloading free.'
+            );
+            if (typeof res.data.credits === 'number') {
+              await queryClient.invalidateQueries({ queryKey: ['resume-payment-status'] });
+            }
           } else {
             toast.success(`1 download credit used. ${res.data.credits} credit(s) remaining.`);
-            queryClient.invalidateQueries({ queryKey: ['resume-payment-status'] });
+            await queryClient.invalidateQueries({ queryKey: ['resume-payment-status'] });
           }
-          await executeDownload();
+          await executeDownload(res.data?.downloadId);
         }
       } catch (err: any) {
         if (err?.response?.status === 402 || err?.response?.data?.code === 'NO_CREDITS') {
-          // Store download callback so it triggers automatically upon payment completion
+          // Store download details & callback so payment verification unlocks & auto-downloads cleanly
+          pendingDownloadRef.current = {
+            resumeId,
+            templateId: resumeSnapshot?.templateId,
+            resumeSnapshot,
+            executeDownload,
+          };
           pendingDownloadCallbackRef.current = async () => {
             try {
-              const retryRes = await apiClient.post(ENDPOINTS.RESUME_CONSUME_CREDIT, { resumeId });
+              const retryRes = await apiClient.post(ENDPOINTS.RESUME_CONSUME_CREDIT, payload);
               if (retryRes.data?.success) {
-                toast.success('Resume unlocked! Downloading PDF now...');
-                queryClient.invalidateQueries({ queryKey: ['resume-payment-status'] });
-                await executeDownload();
+                toast.success('Credit applied! Downloading PDF now...');
+                await queryClient.invalidateQueries({ queryKey: ['resume-payment-status'] });
+                await refetchStatus();
+                await executeDownload(retryRes.data?.downloadId);
               }
-            } catch (retryErr) {
+            } catch (retryErr: any) {
               console.error('Retry download error after payment:', retryErr);
+              await queryClient.invalidateQueries({ queryKey: ['resume-payment-status'] });
+              await refetchStatus();
+              toast.error(
+                retryErr?.response?.data?.message ||
+                  'Could not auto-start download. Please check Purchase History or click Download PDF again.'
+              );
             }
           };
           setIsPaymentModalOpen(true);
@@ -280,7 +455,7 @@ export function useResumePayment(currentResumeId?: string) {
         }
       }
     },
-    [isLoggedIn, isFreeAdmin, queryClient]
+    [isLoggedIn, isFreeAdmin, queryClient, refetchStatus]
   );
 
   return {
@@ -289,8 +464,11 @@ export function useResumePayment(currentResumeId?: string) {
     isAdmin,
     isFreeAdmin,
     credits,
+    activePackId,
     isUnlocked,
     plans,
+    totalDownloads,
+    recentDownloads,
     isStatusLoading,
     isPaying,
     isPaymentModalOpen,

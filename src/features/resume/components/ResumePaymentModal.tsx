@@ -18,6 +18,7 @@ interface ResumePaymentModalProps {
   onClose: () => void;
   plans: ResumePackItem[];
   currentCredits: number;
+  activePackId?: string | null;
   onSelectPack: (packId: string) => Promise<void>;
   isProcessing?: boolean;
 }
@@ -27,18 +28,42 @@ export function ResumePaymentModal({
   onClose,
   plans,
   currentCredits,
+  activePackId,
   onSelectPack,
   isProcessing = false,
 }: ResumePaymentModalProps) {
-  // Default to the 5 downloads popular pack
-  const [selectedPackId, setSelectedPackId] = useState<string>(
-    plans.find((p) => p.credits === 5)?.id || plans[0]?.id || '5_downloads'
-  );
+  // Default to a purchasable pack (avoid defaulting onto already-active plan when credits > 0)
+  const getDefaultPackId = () => {
+    const nonActive = plans.filter((p) => !(currentCredits > 0 && activePackId === p.id));
+    return (
+      nonActive.find((p) => p.credits === 5)?.id ||
+      nonActive[0]?.id ||
+      plans.find((p) => p.credits === 5)?.id ||
+      plans[0]?.id ||
+      '5_downloads'
+    );
+  };
+
+  const [selectedPackId, setSelectedPackId] = useState<string>(getDefaultPackId);
+
+  React.useEffect(() => {
+    if (isOpen) {
+      setSelectedPackId((prev) => {
+        if (currentCredits > 0 && activePackId === prev) {
+          return getDefaultPackId();
+        }
+        return prev || getDefaultPackId();
+      });
+    }
+  }, [isOpen, currentCredits, activePackId, plans]);
 
   const selectedPack = plans.find((p) => p.id === selectedPackId) || plans[0];
+  const isSamePlanBlocked = Boolean(
+    currentCredits > 0 && selectedPack && activePackId && selectedPack.id === activePackId
+  );
 
   const handlePay = async () => {
-    if (selectedPackId) {
+    if (selectedPackId && !isSamePlanBlocked) {
       await onSelectPack(selectedPackId);
     }
   };
@@ -65,6 +90,7 @@ export function ResumePaymentModal({
           {plans.map((pack) => {
             const isSelected = selectedPackId === pack.id;
             const isPopular = pack.id === '5_downloads';
+            const isActivePlanWithCredits = currentCredits > 0 && activePackId === pack.id;
 
             return (
               <div
@@ -74,15 +100,20 @@ export function ResumePaymentModal({
                   'relative flex flex-col justify-between p-4 sm:p-5 rounded-2xl border-2 transition-all cursor-pointer select-none text-left',
                   isSelected
                     ? 'border-indigo-600 bg-indigo-50/40 dark:bg-indigo-950/20 shadow-md ring-2 ring-indigo-600/20'
-                    : 'border-zinc-200 dark:border-white/10 hover:border-indigo-300 dark:hover:border-zinc-700 bg-white dark:bg-zinc-900/50'
+                    : 'border-zinc-200 dark:border-white/10 hover:border-indigo-300 dark:hover:border-zinc-700 bg-white dark:bg-zinc-900/50',
+                  isActivePlanWithCredits && 'opacity-85'
                 )}
               >
-                {/* Popular or Recommended Badge */}
-                {isPopular && (
+                {/* Popular or Active Badge */}
+                {isActivePlanWithCredits ? (
+                  <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-black uppercase tracking-wider shadow-sm whitespace-nowrap">
+                    Active · {currentCredits} Left
+                  </div>
+                ) : isPopular ? (
                   <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-black uppercase tracking-wider shadow-sm">
                     Most Popular
                   </div>
-                )}
+                ) : null}
 
                 <div>
                   <div className="flex items-center justify-between">
@@ -137,8 +168,9 @@ export function ResumePaymentModal({
           <div className="flex items-center gap-2">
             <RefreshCw className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
             <span>
-              <strong>Zero double-charging:</strong> Re-downloading the same resume is always free
-              with 0 credits deducted.
+              <strong>Exact re-download protection:</strong> Re-downloading the exact same
+              unchanged resume &amp; template costs 0 credits. Editing content or switching template
+              uses 1 credit.
             </span>
           </div>
           <div className="flex items-center gap-2">
@@ -176,18 +208,20 @@ export function ResumePaymentModal({
             </Button>
             <Button
               onClick={handlePay}
-              disabled={isProcessing || !selectedPack}
-              className="flex-1 sm:flex-initial rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs h-10 px-6 shadow-md transition-all cursor-pointer"
+              disabled={isProcessing || !selectedPack || isSamePlanBlocked}
+              className="flex-1 sm:flex-initial rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs h-10 px-6 shadow-md transition-all cursor-pointer disabled:opacity-60"
             >
               {isProcessing ? (
                 <>
                   <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
                   Processing...
                 </>
+              ) : isSamePlanBlocked ? (
+                <>Already Active ({currentCredits} Credits Left)</>
               ) : (
                 <>
                   <CreditCard className="w-3.5 h-3.5 mr-1.5" />
-                  Pay ₹{selectedPack?.priceRupees || 9} via Razorpay
+                  Pay ₹{selectedPack?.priceRupees || 13} via Razorpay
                 </>
               )}
             </Button>
